@@ -225,3 +225,31 @@ def test_server_query_aip_fields(server_module):
     )
     assert result["found"] is True
     assert "airports" in result
+
+
+def test_query_by_icao_prefix(tool_context):
+    """icao_prefix scopes to airports whose ICAO starts with it."""
+    result = query_aip_fields(tool_context, field="302", icao_prefix="lf", max_results=50)
+    assert result["found"] is True
+    assert result["airports"]
+    assert all(a["icao"].startswith("LF") for a in result["airports"])
+
+
+def test_query_contains(tool_context):
+    """contains keeps only airports whose field text contains the text."""
+    all_fr = query_aip_fields(tool_context, field="302", icao_prefix="LF", max_results=1000)
+    h24 = query_aip_fields(tool_context, field="302", icao_prefix="LF", contains="h24", max_results=1000)
+    assert h24["airports"]
+    assert all("h24" in a["value"].lower() for a in h24["airports"])
+    assert h24["total_matches"] < all_fr["total_matches"]
+
+
+def test_query_contains_with_changes(tool_context):
+    """contains applies to old/new values in change history mode."""
+    result = query_aip_fields(
+        tool_context, field="302", changed_since="2020-01-01", contains="%", max_results=50,
+    )
+    # '%' is matched literally, not as a LIKE wildcard
+    for change in result["airports"]:
+        text = f"{change.get('previous_value') or ''} {change.get('new_value') or ''}"
+        assert "%" in text

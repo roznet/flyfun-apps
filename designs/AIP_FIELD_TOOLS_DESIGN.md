@@ -19,9 +19,10 @@ Two new tools for the MCP server and aviation chatbot to let users query **raw A
 | User Query | Tool Flow |
 |------------|-----------|
 | "Show me all custom fields for point of entry in France" | `query_aip_fields(field="Customs and immigration", country="FR")` |
-| "Show me maintenance fields along the route" | `find_airports_near_route(...)` → `query_aip_fields(field="Maintenance", icao_codes=[...])` |
+| "Show me maintenance fields along the route" | `find_airports_near_route(..., include_fields=["Maintenance"])` |
 | "What restaurant fields changed in France recently?" | `query_aip_fields(field="Restaurants", country="FR", changed_since="2026-01-01")` |
-| "ATS hours for airports near Lyon" | `find_airports_near_location(...)` → `query_aip_fields(field="ATS", icao_codes=[...])` |
+| "ATS hours for airports near Lyon" | `find_airports_near_location(location_query="Lyon", include_fields=["ATS"])` |
+| "Which French airports have H24 customs?" | `query_aip_fields(field="302", icao_prefix="LF", contains="H24")` |
 | "What AIP fields are available?" | `list_aip_fields()` |
 
 ---
@@ -43,6 +44,13 @@ Two new tools for the MCP server and aviation chatbot to let users query **raw A
 - Optional `icao_codes` for explicit airport lists (from prior search/route tools)
 - Geographic queries chain: existing tool → `query_aip_fields(icao_codes=[...])`
 - No duplication of location/route search logic
+
+### D3b: `include_fields` on the search tools (issue #44)
+- Geographic queries no longer need two calls: `search_airports`, `find_airports_near_location`
+  and `find_airports_near_route` accept `include_fields` (names or IDs, resolved with
+  `_aip_resolve_field`) and return `aip_fields: {std_field: value}` with each returned airport
+- `query_aip_fields` gained `icao_prefix` and `contains` (case-insensitive text match; in
+  `changed_since` mode it matches the old or new value, LIKE wildcards escaped)
 
 ### D4: Staleness metadata included
 - Per-country AIRAC date (from `DatabaseStorage.get_country_coverage()`)
@@ -110,6 +118,8 @@ Two new tools for the MCP server and aviation chatbot to let users query **raw A
     "country": str | None,     # Optional — ISO-2 country code filter
     "icao_codes": list[str] | None,  # Optional — explicit ICAO list
     "changed_since": str | None,     # Optional — ISO date, only return airports where field changed
+    "icao_prefix": str | None,       # Optional — ICAO prefix, e.g. "LF"
+    "contains": str | None,          # Optional — case-insensitive text the value must contain
     "max_results": int,        # Default 20 — limit response size
 }
 ```

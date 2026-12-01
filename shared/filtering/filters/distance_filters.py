@@ -14,6 +14,14 @@ class TripDistanceFilter(Filter):
     """Filter airports by trip distance (in nautical miles)."""
     name = "trip_distance"
     description = "Filter by trip distance range (dict with 'from' (ICAO code), and optional 'min'/'max' keys in NM)"
+    expose_to_llm = False
+
+    def normalize(self, value: Any) -> Any:
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise ValueError(f"expected an object with 'from' and 'min'/'max', got {value!r}")
+        return value
 
     def apply(
         self,
