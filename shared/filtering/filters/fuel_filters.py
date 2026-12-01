@@ -2,46 +2,37 @@
 """
 Fuel availability filters (AVGAS, Jet-A, etc.)
 """
-from typing import Any, Optional, TYPE_CHECKING
+from typing import Any, List, Optional, TYPE_CHECKING
 from euro_aip.models.airport import Airport
-from .base import Filter
+from .base import BooleanFilter, Filter, as_choice
 
 if TYPE_CHECKING:
     from shared.tool_context import ToolContext
 
 
-class HasAvgasFilter(Filter):
+FUEL_TYPES = ("avgas", "jet_a")
+
+
+def _airport_fuels(airport: Airport) -> List[str]:
+    return [fuel for fuel in FUEL_TYPES if getattr(airport, fuel, False)]
+
+
+class HasAvgasFilter(BooleanFilter):
     """Filter airports by AVGAS availability."""
     name = "has_avgas"
-    description = "Filter by AVGAS fuel availability (boolean)"
+    description = "AVGAS (100LL) available"
 
-    def apply(
-        self,
-        airport: Airport,
-        value: Any,
-        context: Optional["ToolContext"] = None,
-    ) -> bool:
-        if value is None:
-            return True
-        has_avgas = bool(getattr(airport, "avgas", False))
-        return has_avgas == bool(value)
+    def airport_value(self, airport: Airport) -> bool:
+        return bool(getattr(airport, "avgas", False))
 
 
-class HasJetAFilter(Filter):
+class HasJetAFilter(BooleanFilter):
     """Filter airports by Jet-A fuel availability."""
     name = "has_jet_a"
-    description = "Filter by Jet-A fuel availability (boolean)"
+    description = "Jet-A available"
 
-    def apply(
-        self,
-        airport: Airport,
-        value: Any,
-        context: Optional["ToolContext"] = None,
-    ) -> bool:
-        if value is None:
-            return True
-        has_jet_a = bool(getattr(airport, "jet_a", False))
-        return has_jet_a == bool(value)
+    def airport_value(self, airport: Airport) -> bool:
+        return bool(getattr(airport, "jet_a", False))
 
 
 class FuelTypeFilter(Filter):
@@ -59,7 +50,16 @@ class FuelTypeFilter(Filter):
     """
 
     name = "fuel_type"
-    description = "Filter by fuel type availability (avgas|jet_a)"
+    description = "Fuel available: 'avgas' or 'jet_a'"
+
+    _ALIASES = {"100ll": "avgas", "jet-a": "jet_a", "jeta": "jet_a", "jet a1": "jet_a", "jet-a1": "jet_a"}
+
+    def normalize(self, value: Any) -> Optional[str]:
+        if value is None or value == "":
+            return None
+        if isinstance(value, str):
+            value = self._ALIASES.get(value.strip().lower(), value)
+        return as_choice(value, FUEL_TYPES)
 
     def apply(
         self,
@@ -76,3 +76,6 @@ class FuelTypeFilter(Filter):
             return bool(getattr(airport, "jet_a", False))
         else:
             return True  # Unknown filter value - don't filter
+
+    def describe(self, airport: Airport, context: Optional["ToolContext"] = None) -> Any:
+        return _airport_fuels(airport)
