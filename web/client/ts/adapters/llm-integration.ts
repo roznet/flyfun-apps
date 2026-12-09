@@ -6,6 +6,7 @@
  * internal types. For example, chatbot may send 'country' but app uses 'iso_country'.
  */
 
+import { escapeHtml } from '../utils/html';
 import { useStore } from '../store/store';
 import type { Airport, FilterConfig, LegendMode } from '../store/types';
 import { APIAdapter } from './api-adapter';
@@ -286,7 +287,7 @@ export class LLMIntegration {
           lng: airport.longitude_deg,
           color: '#007bff',
           radius: 15,
-          popup: `<b>${airport.ident}</b><br>${airport.name || 'Airport'}<br><em>${label}</em>`,
+          popup: `<b>${escapeHtml(airport.ident)}</b><br>${escapeHtml(airport.name || 'Airport')}<br><em>${escapeHtml(label)}</em>`,
           country: airport.iso_country
         });
         highlightCount++;
@@ -425,7 +426,7 @@ export class LLMIntegration {
           lng: airport.longitude_deg,
           color: '#007bff',
           radius: 15,
-          popup: `<b>${airport.ident}</b><br>${airport.name || 'Airport'}<br><em>Mentioned in chat</em>`,
+          popup: `<b>${escapeHtml(airport.ident)}</b><br>${escapeHtml(airport.name || 'Airport')}<br><em>Mentioned in chat</em>`,
           country: airport.iso_country
         });
         highlightCount++;
@@ -592,7 +593,7 @@ export class LLMIntegration {
       type: 'point' as const,
       lat: pointData.lat,
       lng: pointLon,
-      popup: `<b>${pointData.label || 'Search Location'}</b><br>Search center point`
+      popup: `<b>${escapeHtml(pointData.label || 'Search Location')}</b><br>Search center point`
     });
 
     // Add blue highlights for recommended airports only (not all airports)
@@ -606,7 +607,7 @@ export class LLMIntegration {
           lng: airport.longitude_deg,
           color: '#007bff',
           radius: 15,
-          popup: `<b>${airport.ident}</b><br>${airport.name || 'Airport'}<br><em>Recommended by assistant</em>`,
+          popup: `<b>${escapeHtml(airport.ident)}</b><br>${escapeHtml(airport.name || 'Airport')}<br><em>Recommended by assistant</em>`,
           country: airport.iso_country
         });
         highlightCount++;

@@ -255,7 +255,7 @@ export class APIAdapter {
    * Get airport details
    */
   async getAirportDetail(icao: string): Promise<any> {
-    const endpoint = `/api/airports/${icao}`;
+    const endpoint = `/api/airports/${encodeURIComponent(icao)}`;
     return await this.request(endpoint);
   }
   
@@ -268,7 +268,7 @@ export class APIAdapter {
     if (filters.std_field) params.set('std_field', filters.std_field);
     
     const queryString = params.toString();
-    const endpoint = `/api/airports/${icao}/aip-entries${queryString ? '?' + queryString : ''}`;
+    const endpoint = `/api/airports/${encodeURIComponent(icao)}/aip-entries${queryString ? '?' + queryString : ''}`;
     return await this.request<any[]>(endpoint);
   }
   
@@ -281,7 +281,7 @@ export class APIAdapter {
     if (filters.runway) params.set('runway', filters.runway);
     
     const queryString = params.toString();
-    const endpoint = `/api/airports/${icao}/procedures${queryString ? '?' + queryString : ''}`;
+    const endpoint = `/api/airports/${encodeURIComponent(icao)}/procedures${queryString ? '?' + queryString : ''}`;
     return await this.request<any[]>(endpoint);
   }
   
@@ -289,7 +289,7 @@ export class APIAdapter {
    * Get airport runways
    */
   async getAirportRunways(icao: string): Promise<any[]> {
-    const endpoint = `/api/airports/${icao}/runways`;
+    const endpoint = `/api/airports/${encodeURIComponent(icao)}/runways`;
     return await this.request<any[]>(endpoint);
   }
   

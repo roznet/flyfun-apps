@@ -49,15 +49,16 @@ def test_store_and_retrieve():
     """Round-trip: store a payload, retrieve it by key."""
     key = store_payload(SAMPLE_PAYLOAD)
     assert isinstance(key, str)
-    assert len(key) == 8
+    assert len(key) == 16
     assert get_payload(key) == SAMPLE_PAYLOAD
 
 
-def test_deterministic_key():
-    """Same payload always produces the same key."""
+def test_keys_are_random_and_never_overwrite():
+    """The same payload twice gets two keys; neither replaces the other."""
     k1 = store_payload(SAMPLE_PAYLOAD)
     k2 = store_payload(SAMPLE_PAYLOAD)
-    assert k1 == k2
+    assert k1 != k2
+    assert get_payload(k1) == SAMPLE_PAYLOAD and get_payload(k2) == SAMPLE_PAYLOAD
 
 
 def test_different_payloads_different_keys():
@@ -121,7 +122,7 @@ def test_post_and_get_payload(client):
     resp = client.post("/api/viz", json={"payload": SAMPLE_PAYLOAD})
     assert resp.status_code == 200
     key = resp.json()["key"]
-    assert isinstance(key, str) and len(key) == 8
+    assert isinstance(key, str) and len(key) == 16
 
     resp = client.get(f"/api/viz/{key}")
     assert resp.status_code == 200
@@ -161,3 +162,17 @@ def test_post_then_shortlink_roundtrip(client):
     resp = client.get(f"/api/viz/{key}")
     assert resp.status_code == 200
     assert resp.json()["visualization"]["type"] == "point_with_markers"
+
+
+@pytest.mark.parametrize("header", ["X-Forwarded-For", "X-Real-IP"])
+def test_post_through_proxy_refused(client, header):
+    """A write that came through Caddy (proxy headers set) is refused."""
+    resp = client.post("/api/viz", json={"payload": SAMPLE_PAYLOAD}, headers={header: "203.0.113.7"})
+    assert resp.status_code == 403
+    assert len(_store) == 0
+
+
+def test_post_oversized_payload_refused(client):
+    resp = client.post("/api/viz", json={"payload": {"blob": "x" * (33 * 1024)}})
+    assert resp.status_code == 413
+    assert len(_store) == 0

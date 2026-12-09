@@ -3,6 +3,7 @@
  * Reactive to Zustand store changes, manages Leaflet map layers
  */
 
+import { escapeHtml } from '../utils/html';
 import type { Airport, LegendMode, Highlight, RouteState, GAFriendlySummary } from '../store/types';
 import { useStore } from '../store/store';
 import { getStyleFromConfig, getColorFromConfig } from '../utils/legend-classifier';
@@ -305,31 +306,31 @@ export class VisualizationEngine {
   private createPopup(airport: Airport): string {
     let content = `
       <div style="min-width: 200px;">
-        <h6><strong>${airport.ident}</strong></h6>
-        <p style="margin: 5px 0;">${airport.name || 'N/A'}</p>
+        <h6><strong>${escapeHtml(airport.ident)}</strong></h6>
+        <p style="margin: 5px 0;">${escapeHtml(airport.name || 'N/A')}</p>
     `;
     
     if (airport.municipality) {
       content += `<p style="margin: 2px 0; font-size: 0.9em; color: #666;">
-        <i class="fas fa-map-marker-alt"></i> ${airport.municipality}
+        <i class="fas fa-map-marker-alt"></i> ${escapeHtml(airport.municipality)}
       </p>`;
     }
     
     if (airport.iso_country) {
       content += `<p style="margin: 2px 0; font-size: 0.9em; color: #666;">
-        <i class="fas fa-flag"></i> ${airport.iso_country}
+        <i class="fas fa-flag"></i> ${escapeHtml(airport.iso_country)}
       </p>`;
     }
     
     if (airport.longest_runway_length_ft) {
       content += `<p style="margin: 2px 0; font-size: 0.9em; color: #ff6b35;">
-        <i class="fas fa-ruler"></i> Longest runway: ${airport.longest_runway_length_ft.toLocaleString()} ft
+        <i class="fas fa-ruler"></i> Longest runway: ${escapeHtml(airport.longest_runway_length_ft.toLocaleString())} ft
       </p>`;
     }
     
     if (airport.procedure_count && airport.procedure_count > 0) {
       content += `<p style="margin: 2px 0; font-size: 0.9em; color: #28a745;">
-        <i class="fas fa-route"></i> ${airport.procedure_count} procedures
+        <i class="fas fa-route"></i> ${escapeHtml(airport.procedure_count)} procedures
       </p>`;
     }
     
@@ -342,9 +343,9 @@ export class VisualizationEngine {
     // Add route distance if available
     if (airport._routeSegmentDistance !== undefined) {
       content += `<hr><div style="font-size: 0.9em; color: #007bff;">
-        <strong>Route Distance:</strong> ${airport._routeSegmentDistance}nm<br>
-        ${airport._closestSegment ? `<strong>Closest to:</strong> ${airport._closestSegment[0]} → ${airport._closestSegment[1]}` : ''}
-        ${airport._routeEnrouteDistance !== undefined ? `<br><strong>Along-track:</strong> ${airport._routeEnrouteDistance}nm` : ''}
+        <strong>Route Distance:</strong> ${escapeHtml(airport._routeSegmentDistance)}nm<br>
+        ${airport._closestSegment ? `<strong>Closest to:</strong> ${escapeHtml(airport._closestSegment[0])} → ${escapeHtml(airport._closestSegment[1])}` : ''}
+        ${airport._routeEnrouteDistance !== undefined ? `<br><strong>Along-track:</strong> ${escapeHtml(airport._routeEnrouteDistance)}nm` : ''}
       </div>`;
     }
     
@@ -511,8 +512,8 @@ export class VisualizationEngine {
         }).addTo(this.routeLayer);
         
         const popupText = route.airports.length === 1
-          ? `<b>Search Center: ${icao}</b><br>Distance: ${route.distance_nm}nm radius`
-          : `<b>Route Airport: ${icao}</b><br>Distance: ${route.distance_nm}nm corridor`;
+          ? `<b>Search Center: ${escapeHtml(icao)}</b><br>Distance: ${escapeHtml(route.distance_nm)}nm radius`
+          : `<b>Route Airport: ${escapeHtml(icao)}</b><br>Distance: ${escapeHtml(route.distance_nm)}nm corridor`;
         routeMarker.bindPopup(popupText);
         routeMarkers.push(routeMarker);
       }
@@ -527,7 +528,7 @@ export class VisualizationEngine {
         dashArray: '10, 5'
       }).addTo(this.routeLayer);
       
-      this.routeLine.bindPopup(`<b>Route: ${route.airports.join(' → ')}</b><br>Search corridor: ${route.distance_nm}nm`);
+      this.routeLine.bindPopup(`<b>Route: ${escapeHtml(route.airports.join(' → '))}</b><br>Search corridor: ${escapeHtml(route.distance_nm)}nm`);
     }
     
     this.routeMarkers = routeMarkers;
@@ -599,9 +600,9 @@ export class VisualizationEngine {
       
       line.bindPopup(`
         <div style="min-width: 200px;">
-          <h6><strong>${airport.ident} ${lineData.runway_end}</strong></h6>
-          <p><strong>Approach:</strong> ${lineData.procedure_name || 'N/A'}</p>
-          <p><strong>Type:</strong> ${lineData.approach_type}</p>
+          <h6><strong>${escapeHtml(airport.ident)} ${escapeHtml(lineData.runway_end)}</strong></h6>
+          <p><strong>Approach:</strong> ${escapeHtml(lineData.procedure_name || 'N/A')}</p>
+          <p><strong>Type:</strong> ${escapeHtml(lineData.approach_type)}</p>
         </div>
       `);
       

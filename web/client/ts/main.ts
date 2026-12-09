@@ -3,6 +3,7 @@
  * Initializes all components and wires everything together
  */
 
+import { escapeHtml } from './utils/html';
 import { useStore } from './store/store';
 import { APIAdapter } from './adapters/api-adapter';
 import { VisualizationEngine } from './engines/visualization-engine';
@@ -1152,7 +1153,7 @@ class Application {
           <tr><td><strong>Region:</strong></td><td>${this.escapeHtml(airport.iso_region || 'N/A')}</td></tr>
           <tr><td><strong>Municipality:</strong></td><td>${this.escapeHtml(airport.municipality || 'N/A')}</td></tr>
           <tr><td><strong>Coordinates:</strong></td><td>${airport.latitude_deg?.toFixed(4) || 'N/A'}, ${airport.longitude_deg?.toFixed(4) || 'N/A'}</td></tr>
-          <tr><td><strong>Elevation:</strong></td><td>${airport.elevation_ft || 'N/A'} ft</td></tr>
+          <tr><td><strong>Elevation:</strong></td><td>${this.escapeHtml(airport.elevation_ft ?? 'N/A')} ft</td></tr>
         </table>
       </div>
     `;
@@ -1178,8 +1179,8 @@ class Application {
         html += `
           <div class="runway-info">
             <strong>${this.escapeHtml(runway.le_ident || 'N/A')}/${this.escapeHtml(runway.he_ident || 'N/A')}</strong><br>
-            Length: ${runway.length_ft || 'N/A'} ft<br>
-            Width: ${runway.width_ft || 'N/A'} ft<br>
+            Length: ${this.escapeHtml(runway.length_ft ?? 'N/A')} ft<br>
+            Width: ${this.escapeHtml(runway.width_ft ?? 'N/A')} ft<br>
             Surface: ${this.escapeHtml(runway.surface || 'N/A')}<br>
             ${runway.lighted ? 'Lighted' : 'Not lighted'}
           </div>
@@ -1554,15 +1555,7 @@ class Application {
    * Helper methods
    */
   private escapeHtml(value: any): string {
-    if (value === null || value === undefined) {
-      return '';
-    }
-    return String(value)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
+    return escapeHtml(value);
   }
 
   private escapeAttribute(value: any): string {
