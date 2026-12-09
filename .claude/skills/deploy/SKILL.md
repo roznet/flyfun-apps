@@ -52,6 +52,10 @@ Tell the user what will be rebuilt and why.
 
 ## Deploy steps
 
+The droplet's login shell is **zsh**: brace every variable followed by `:` (`"${img}:latest"`).
+Unbraced, zsh reads `$img:l` as a history modifier, so `docker tag` gets `flyfun-baseatest`
+and the `:prev` rollback tags silently stay on an older deploy (hit on 2026-12-09).
+
 Every remote command below runs under `set -euo pipefail` and each phase is its
 own `ssh` call: **stop at the first failure** and go to [Rollback](#rollback).
 Never pipe build output through `tail`/`head` without `pipefail` — the pipeline
@@ -68,10 +72,10 @@ build fine on it, and then crash-loop on the flyfun-common startup guard.
    ssh <user>@<server> 'set -euo pipefail; cd flyfun-apps
      git rev-parse HEAD
      for img in flyfun-base flyfun-web-server flyfun-mcp-server; do
-       if docker image inspect "$img:latest" >/dev/null 2>&1; then
-         docker tag "$img:latest" "$img:prev"
+       if docker image inspect "${img}:latest" >/dev/null 2>&1; then
+         docker tag "${img}:latest" "${img}:prev"
        else
-         echo "MISSING $img:latest"
+         echo "MISSING ${img}:latest"
        fi
      done
      docker images --format "{{.Repository}}:{{.Tag}} {{.ID}}" | grep -E "^flyfun-(base|web-server|mcp-server):(latest|prev) "'
@@ -138,7 +142,7 @@ build is involved, so it works even when the base cannot be built:
 ```
 ssh <user>@<server> 'set -euo pipefail; cd flyfun-apps
   for img in flyfun-base flyfun-web-server flyfun-mcp-server; do
-    docker tag "$img:prev" "$img:latest"
+    docker tag "${img}:prev" "${img}:latest"
   done
   git checkout <prev_commit>
   docker compose up -d --no-build --force-recreate web-server mcp-server'
