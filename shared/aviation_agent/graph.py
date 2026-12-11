@@ -7,6 +7,7 @@ from typing import Any, Dict, Optional
 
 from langgraph.graph import END, StateGraph
 
+from .errors import user_facing_error
 from .config import get_settings, get_behavior_config
 from shared.tool_context import get_tool_context_settings
 from .execution import ToolRunner
@@ -240,7 +241,9 @@ def _build_agent_graph(
         error = state.get("error")
         if error:
             return {
-                "final_answer": f"I encountered an error: {error}. Please try again.",
+                "final_answer": user_facing_error(
+                    error, default=f"I encountered an error: {error}. Please try again."
+                ),
                 "error": error,
                 "thinking": state.get("planning_reasoning", ""),
             }
@@ -347,7 +350,9 @@ def _build_agent_graph(
         except Exception as e:
             logger.exception("Formatter node error")
             return {
-                "final_answer": f"Error formatting response: {str(e)}",
+                "final_answer": user_facing_error(
+                    e, default=f"Error formatting response: {str(e)}"
+                ),
                 "error": str(e),
                 "thinking": state.get("planning_reasoning", ""),
             }
