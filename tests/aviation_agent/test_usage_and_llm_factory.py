@@ -100,7 +100,7 @@ class TestAnthropicFactory:
     def test_structured_output_parses_tool_call(self, anthropic_key):
         llm = create_llm(provider="anthropic", model="claude-sonnet-5-5", role="planner")
         structured = with_tool_structured_output(llm, AviationPlan)
-        parse = structured.middle[0] | structured.last
+        parse = structured.last
         msg = AIMessage(content="", tool_calls=[{
             "name": "AviationPlan", "id": "t1",
             "args": {"selected_tool": "search_airports", "arguments": {"query": "EGLL"}, "answer_style": "brief"},
@@ -109,6 +109,24 @@ class TestAnthropicFactory:
         assert plan.selected_tool == "search_airports"
         with pytest.raises(ValueError, match="did not call the AviationPlan tool"):
             parse.invoke(AIMessage(content="I think you want search_airports"))
+
+    @pytest.mark.parametrize("text", [
+        # seen in production: Sonnet 5.5 wrote the plan as text instead of a tool call
+        '{"selected_tool": "find_airports_near_location", "arguments": {"location_query": "Lyon", '
+        '"filters": {"point_of_entry": true}}, "answer_style": "narrative_markdown"}',
+        'Here is the plan:\n```json\n{"selected_tool": "find_airports_near_location", '
+        '"arguments": {"location_query": "Lyon"}, "answer_style": "brief"}\n```',
+    ])
+    def test_structured_output_accepts_plan_written_as_json_text(self, anthropic_key, text):
+        llm = create_llm(provider="anthropic", model="claude-sonnet-5-5", role="planner")
+        plan = with_tool_structured_output(llm, AviationPlan).last.invoke(AIMessage(content=text))
+        assert plan.selected_tool == "find_airports_near_location"
+        assert plan.arguments["location_query"] == "Lyon"
+
+    def test_structured_output_rejects_json_that_is_not_a_plan(self, anthropic_key):
+        llm = create_llm(provider="anthropic", model="claude-sonnet-5-5", role="planner")
+        with pytest.raises(ValueError, match="did not call"):
+            with_tool_structured_output(llm, AviationPlan).last.invoke(AIMessage(content='{"answer": "EGTF is Fairoaks"}'))
 
     def test_openai_keeps_forced_tool_choice(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
