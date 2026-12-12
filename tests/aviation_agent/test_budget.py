@@ -164,3 +164,50 @@ class TestAsyncPaths:
         row = db.query(CostLedgerRow).one()
         assert row.user_id == "u42" and row.cost > 0
         db.close()
+
+
+def test_budget_check_runs_off_the_event_loop(ledger, monkeypatch):
+    """On async calls the ledger query must not block the event loop thread."""
+    import threading
+
+    seen = {}
+    real = budget.spend_since
+
+    def spy(since):
+        seen["thread"] = threading.current_thread()
+        return real(since)
+
+    monkeypatch.setattr(budget, "spend_since", spy)
+    llm = _llm(BudgetLimits(daily_usd=1.0, monthly_usd=None))
+
+    async def run():
+        seen["loop_thread"] = threading.current_thread()
+        await llm.ainvoke([HumanMessage(content="hi")])
+
+    asyncio.run(run())
+    assert seen["thread"] is not seen["loop_thread"]
+
+
+def test_build_agent_builds_planner_and_formatter_from_config(monkeypatch):
+    """max_tokens/thinking/effort must reach the main LLMs, not only the side ones."""
+    from shared.aviation_agent.adapters import langgraph_runner
+    from shared.aviation_agent.config import AviationAgentSettings
+
+    built = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake(llm_config, *, role, **kwargs):
+        built[role] = llm_config
+        if role == "formatter":
+            raise Stop
+        return object()
+
+    monkeypatch.setattr(langgraph_runner, "create_llm_from_config", fake)
+    settings = AviationAgentSettings(enabled=True, agent_config_name="anthropic")
+    with pytest.raises(Stop):
+        langgraph_runner.build_agent(settings=settings)
+    assert built["planner"].max_tokens == 1024
+    assert built["formatter"].max_tokens == 2048
+    assert built["formatter"].thinking == {"type": "between_tools"}

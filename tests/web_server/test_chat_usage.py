@@ -57,7 +57,7 @@ def _reserve(session, **kw):
 
 class TestReserve:
     def test_signed_in_reserves_then_finalizes(self, session):
-        row_id = _reserve(session, user_id="u1", client_ip="1.2.3.4", thread_id="th1")
+        row_id = _reserve(session, user_id="u1", client_ip="1.2.3.4", thread_id="th1").user_row_id
         row = session.get(ChatUsageRow, row_id)
         assert (row.user_id, row.input_tokens, row.thread_id) == ("u1", 0, "th1")
 
@@ -79,7 +79,7 @@ class TestReserve:
 
     def test_anon_cookie_limit_is_trial_exhausted(self, session):
         for _ in range(chat_usage.ANON_DAILY_LIMIT):
-            assert _reserve(session, anon_id="a1") is None
+            assert _reserve(session, anon_id="a1").user_row_id is None
         with pytest.raises(HTTPException) as exc:
             _reserve(session, anon_id="a1")
         assert (exc.value.status_code, exc.value.detail) == (403, "trial_exhausted")
@@ -140,6 +140,19 @@ class TestReserve:
         s = make_session()
         assert s.query(ChatUsageRow).count() == 3
         s.close()
+
+    def test_release_gives_quota_back(self, session, monkeypatch):
+        """A chat refused as busy (or failing before the agent runs) must not use up quota."""
+        from api.chat_usage import release_chat
+
+        monkeypatch.setattr(chat_usage, "PER_IP_DAILY_LIMIT", 1)
+        for _ in range(chat_usage.ANON_DAILY_LIMIT + 2):
+            release_chat(session, _reserve(session, anon_id="a1", client_ip="4.4.4.4"))
+        assert session.query(AnonChatUsageRow).count() == 0
+        res = _reserve(session, user_id="u1", client_ip="4.4.4.4")
+        release_chat(session, res)
+        assert session.query(ChatUsageRow).count() == 0
+        _reserve(session, user_id="u1", client_ip="4.4.4.4")  # IP count was given back too
 
     def test_finalize_without_tokens(self, session):
         _reserve(session, anon_id="a1")
@@ -240,3 +253,27 @@ class TestEndpoint:
         assert r.status_code == 503
         assert "paused" in r.json()["detail"]
         assert reserved == []
+
+    def test_setup_failure_releases_reservation(self, client, monkeypatch):
+        from api import aviation_agent_chat
+        from api.chat_usage import ChatReservation
+
+        reservation = ChatReservation(anon_row_id=7, client_ip="1.1.1.1")
+        released = []
+        monkeypatch.setattr(aviation_agent_chat, "check_budget", lambda: None)
+        monkeypatch.setattr(chat_usage, "reserve_chat", lambda *a, **k: reservation)
+        monkeypatch.setattr(chat_usage, "release_chat", lambda db, res: released.append(res))
+        monkeypatch.setattr(aviation_agent_chat, "SessionLocal", lambda: _NullSession())
+
+        def broken(**kwargs):
+            raise RuntimeError("graph build failed")
+
+        monkeypatch.setattr(aviation_agent_chat, "build_agent", broken)
+        r = client.post("/api/aviation-agent/chat/stream", json={"messages": [{"role": "user", "content": "hi"}]})
+        assert r.status_code == 503
+        assert released == [reservation]
+
+
+class _NullSession:
+    def close(self):
+        pass

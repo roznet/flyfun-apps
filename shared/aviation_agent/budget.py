@@ -185,7 +185,10 @@ class LLMBudgetCallback(BaseCallbackHandler):
     """Checks the cap before, and records cost after, every call of the model it is attached to."""
 
     raise_error = True  # a refused budget check must abort the LLM call
-    run_inline = True
+    # Not inline: on async calls (the streaming agent) LangChain runs this sync
+    # handler in an executor with the context copied, so the ledger queries stay
+    # off the event loop and the cost attribution contextvar is still visible.
+    run_inline = False
 
     def __init__(self, role: str, limits: Optional[BudgetLimits] = None):
         self.role = role

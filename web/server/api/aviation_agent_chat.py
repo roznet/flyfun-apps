@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -138,29 +139,42 @@ async def aviation_agent_chat_stream(
     if not settings.enabled:
         raise HTTPException(status_code=404, detail="Aviation agent is disabled.")
 
-    from api.chat_usage import ANON_COOKIE_NAME, finalize_chat_usage, reserve_chat
+    from api.chat_usage import ANON_COOKIE_NAME, finalize_chat_usage, release_chat, reserve_chat
+
+    # DB work runs in the threadpool, never on the event loop (a slow query
+    # must not stall every open SSE stream).
+    def _with_db(fn, *args, **kwargs):
+        db = SessionLocal()
+        try:
+            return fn(db, *args, **kwargs)
+        finally:
+            db.close()
 
     # 1. Spend cap: refuse cleanly before anything is reserved or run.
     try:
-        check_budget()
+        await run_in_threadpool(check_budget)
     except LLMBudgetExceeded as exc:
         raise HTTPException(status_code=503, detail="The assistant is paused (usage cap reached). Try again later.") from exc
 
     # 2. Rate limits, checked and reserved atomically before the agent runs.
     anon_id = None if user_id else (http_request.cookies.get(ANON_COOKIE_NAME) or uuid.uuid4().hex)
     thread_id = request.thread_id or _generate_thread_id()
-    db_session = SessionLocal()
-    try:
-        usage_row_id = reserve_chat(
-            db_session,
-            user_id=user_id,
-            anon_id=anon_id,
-            client_ip=get_client_ip(http_request),
-            thread_id=thread_id,
-            persona_id=request.persona_id,
-        )
-    finally:
-        db_session.close()
+    reservation = await run_in_threadpool(
+        _with_db,
+        reserve_chat,
+        user_id=user_id,
+        anon_id=anon_id,
+        client_ip=get_client_ip(http_request),
+        thread_id=thread_id,
+        persona_id=request.persona_id,
+    )
+
+    async def _release_reservation() -> None:
+        """The chat never ran: hand its quota back."""
+        try:
+            await run_in_threadpool(_with_db, release_chat, reservation)
+        except Exception as e:
+            logger.error(f"Failed to release chat reservation: {e}")
 
     try:
         graph = build_agent(settings=settings)
@@ -179,6 +193,7 @@ async def aviation_agent_chat_stream(
             # starts can never leak a slot.
             if not _chat_slots.acquire(blocking=False):
                 logger.warning("Chat refused: %d chats already in flight", MAX_CONCURRENT_CHATS)
+                await _release_reservation()
                 yield _sse("error", {"message": "The assistant is busy. Please try again in a minute."})
                 return
             attribution = set_cost_attribution(user_id, anon_id=anon_id, reference_id=thread_id)
@@ -246,25 +261,21 @@ async def aviation_agent_chat_stream(
                     logger.error(f"Error in conversation logging: {e}", exc_info=True)
 
                 # Fill in tokens/cost on the reserved usage row
+                def _finalize(db):
+                    finalize_chat_usage(
+                        db,
+                        reservation.user_row_id,
+                        user_id=user_id,
+                        anon_id=anon_id,
+                        tokens=captured_tokens,
+                        thread_id=thread_id,
+                    )
+                    db.commit()
+
                 try:
-                    usage_db = SessionLocal()
-                    try:
-                        finalize_chat_usage(
-                            usage_db,
-                            usage_row_id,
-                            user_id=user_id,
-                            anon_id=anon_id,
-                            tokens=captured_tokens,
-                            thread_id=thread_id,
-                        )
-                        usage_db.commit()
-                    except Exception as e:
-                        usage_db.rollback()
-                        logger.error(f"Failed to log chat usage: {e}")
-                    finally:
-                        usage_db.close()
+                    await run_in_threadpool(_with_db, _finalize)
                 except Exception as e:
-                    logger.error(f"Error creating usage session: {e}")
+                    logger.error(f"Failed to log chat usage: {e}")
 
         streaming_response = StreamingResponse(
             event_generator(),
@@ -289,6 +300,7 @@ async def aviation_agent_chat_stream(
         return streaming_response
     except Exception as exc:
         logger.exception("Aviation agent streaming failed")
+        await _release_reservation()  # setup failed before the agent ran
         raise HTTPException(status_code=503, detail="The assistant is unavailable right now.") from exc
 
 

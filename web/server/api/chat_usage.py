@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
 from fastapi import HTTPException
@@ -82,6 +83,11 @@ class _IpCounter:
         self._roll()
         self.counts[ip] = self.counts.get(ip, 0) + 1
 
+    def remove(self, ip: str) -> None:
+        self._roll()
+        if self.counts.get(ip, 0) > 0:
+            self.counts[ip] -= 1
+
     def _roll(self) -> None:
         today = datetime.now(timezone.utc).date()
         if self.day != today:
@@ -92,6 +98,15 @@ _reserve_lock = threading.Lock()
 _ip_counter = _IpCounter()
 
 
+@dataclass(frozen=True)
+class ChatReservation:
+    """What `reserve_chat` recorded, so `release_chat` can give it back."""
+
+    user_row_id: int | None = None
+    anon_row_id: int | None = None
+    client_ip: str | None = None
+
+
 def reserve_chat(
     db: Session,
     *,
@@ -100,12 +115,13 @@ def reserve_chat(
     client_ip: str | None,
     thread_id: str | None = None,
     persona_id: str | None = None,
-) -> int | None:
+) -> ChatReservation:
     """Check every chat limit and, if all pass, record the chat now.
 
     Raises HTTPException (429, or 403 "trial_exhausted" for anonymous users)
-    when a limit is reached. Returns the ChatUsageRow id for signed-in users,
-    to be completed by `finalize_chat_usage` once the stream ends.
+    when a limit is reached. The reservation is completed by
+    `finalize_chat_usage` once the stream ends, or handed back with
+    `release_chat` if the chat never runs (server busy, setup error).
     """
     with _reserve_lock:
         total_today = _count_today(db, ChatUsageRow) + _count_today(db, AnonChatUsageRow)
@@ -116,7 +132,8 @@ def reserve_chat(
             logger.warning(f"Per-IP daily chat limit reached for {client_ip}")
             raise HTTPException(status_code=429, detail="Daily chat limit reached. Try again tomorrow.")
 
-        row_id: int | None = None
+        user_row_id: int | None = None
+        anon_row_id: int | None = None
         if user_id:
             if get_today_chat_count(db, user_id) >= DAILY_CHAT_LIMIT:
                 raise HTTPException(
@@ -126,7 +143,7 @@ def reserve_chat(
             row = ChatUsageRow(user_id=user_id, thread_id=thread_id, persona_id=persona_id)
             db.add(row)
             db.flush()
-            row_id = row.id
+            user_row_id = row.id
         else:
             if not anon_id:
                 raise HTTPException(status_code=403, detail="trial_exhausted")
@@ -135,11 +152,26 @@ def reserve_chat(
                 or _count_today(db, AnonChatUsageRow) >= ANON_GLOBAL_DAILY_LIMIT
             ):
                 raise HTTPException(status_code=403, detail="trial_exhausted")
-            db.add(AnonChatUsageRow(anon_id=anon_id))
+            anon_row = AnonChatUsageRow(anon_id=anon_id)
+            db.add(anon_row)
+            db.flush()
+            anon_row_id = anon_row.id
         db.commit()
         if client_ip:
             _ip_counter.add(client_ip)
-        return row_id
+        return ChatReservation(user_row_id=user_row_id, anon_row_id=anon_row_id, client_ip=client_ip)
+
+
+def release_chat(db: Session, reservation: ChatReservation) -> None:
+    """Give back a reservation for a chat that never ran, so it doesn't count against any limit."""
+    with _reserve_lock:
+        if reservation.user_row_id is not None:
+            db.query(ChatUsageRow).filter(ChatUsageRow.id == reservation.user_row_id).delete()
+        if reservation.anon_row_id is not None:
+            db.query(AnonChatUsageRow).filter(AnonChatUsageRow.id == reservation.anon_row_id).delete()
+        db.commit()
+        if reservation.client_ip:
+            _ip_counter.remove(reservation.client_ip)
 
 
 def finalize_chat_usage(

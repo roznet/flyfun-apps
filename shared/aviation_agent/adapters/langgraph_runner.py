@@ -9,7 +9,7 @@ from langchain_core.messages import BaseMessage
 from langchain_core.runnables import Runnable
 
 from ..config import AviationAgentSettings, get_settings, get_behavior_config
-from ..llm_factory import create_llm
+from ..llm_factory import create_llm, create_llm_from_config
 
 logger = logging.getLogger(__name__)
 
@@ -103,34 +103,17 @@ def build_agent(
     # Load behavior config for LLM settings
     behavior_config = get_behavior_config(settings.agent_config_name)
 
-    # Resolve LLMs from behavior config (no env var fallback - all config in JSON)
-    planner_llm = _resolve_llm(
-        planner_llm,
-        behavior_config.llms.planner.model,
-        role="planner",
-        provider=behavior_config.llms.planner.provider,
-        config_name=settings.agent_config_name,
-        temperature=behavior_config.llms.planner.temperature,
-        streaming=behavior_config.llms.planner.streaming,
-        max_retries=behavior_config.llms.planner.max_retries,
-        request_timeout=behavior_config.llms.planner.request_timeout,
-        thinking=behavior_config.llms.planner.thinking,
-        effort=behavior_config.llms.planner.effort,
-    )
-
-    formatter_llm = _resolve_llm(
-        formatter_llm,
-        behavior_config.llms.formatter.model,
-        role="formatter",
-        provider=behavior_config.llms.formatter.provider,
-        config_name=settings.agent_config_name,
-        temperature=behavior_config.llms.formatter.temperature,
-        streaming=behavior_config.llms.formatter.streaming,
-        max_retries=behavior_config.llms.formatter.max_retries,
-        request_timeout=behavior_config.llms.formatter.request_timeout,
-        thinking=behavior_config.llms.formatter.thinking,
-        effort=behavior_config.llms.formatter.effort,
-    )
+    # Build LLMs from behavior config (no env var fallback - all config in JSON).
+    # create_llm_from_config passes every LLMConfig field (max_tokens, thinking,
+    # effort, ...), so the config cannot drift from what is actually built.
+    if planner_llm is None:
+        planner_llm = create_llm_from_config(
+            behavior_config.llms.planner, role="planner", config_name=settings.agent_config_name
+        )
+    if formatter_llm is None:
+        formatter_llm = create_llm_from_config(
+            behavior_config.llms.formatter, role="formatter", config_name=settings.agent_config_name
+        )
 
     tool_context = settings.build_tool_context()
     tool_client = AviationToolClient(tool_context)
@@ -229,8 +212,9 @@ def _resolve_llm(
     request_timeout: int = 60,
     thinking: Optional[dict] = None,
     effort: Optional[str] = None,
+    max_tokens: Optional[int] = None,
 ) -> Runnable:
-    """Return `llm` if given, otherwise build one via the shared LLM factory."""
+    """Return `llm` if given, otherwise build one via the shared LLM factory (used by tools/ab_*.py)."""
     if llm is not None:
         return llm
     return create_llm(
@@ -243,6 +227,7 @@ def _resolve_llm(
         request_timeout=request_timeout,
         thinking=thinking,
         effort=effort,
+        max_tokens=max_tokens,
         config_name=config_name,
     )
 

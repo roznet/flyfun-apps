@@ -169,7 +169,7 @@ Every model built by the factory also carries `LLMBudgetCallback` (spend cap + p
 
 **Multi-Provider Support:**
 
-Every LLM the agent uses is built by `llm_factory.create_llm_from_config()`: planner and formatter (via `langgraph_runner._resolve_llm`), query reformulation (formatter config), rules question matching (`rules` config, else formatter) and comparison synthesis (formatter config + `comparison.synthesis_model`). No module constructs a provider class directly, so switching provider is a config change. `PROVIDER_REGISTRY` maps each provider to its LangChain class, API key env var, extra kwargs and capabilities (`supports_temperature`, `supports_thinking_effort`).
+Every LLM the agent uses is built by `llm_factory.create_llm_from_config()`: planner and formatter (`build_agent`), query reformulation (formatter config), rules question matching (`rules` config, else formatter) and comparison synthesis (formatter config + `comparison.synthesis_model`). No module constructs a provider class directly, so switching provider is a config change. `PROVIDER_REGISTRY` maps each provider to its LangChain class, API key env var, extra kwargs and capabilities (`supports_temperature`, `supports_thinking_effort`).
 
 The planner gets structured output through `with_tool_structured_output()`: a forced tool call on OpenAI/Google, an unforced (`tool_choice: auto`) `AviationPlan` tool call on Anthropic, because current Claude models return 400 on forced `tool_choice`. The planner prompt ends with "Respond only by calling the AviationPlan tool", and a reply without the tool call raises.
 
