@@ -31,7 +31,7 @@ flyfun-common (shared)                 flyfun-apps (this project)
 UserRow, ApiTokenRow, CostLedgerRow    ChatUsageRow
 create_auth_router()                   /auth/me override (adds chat_usage)
 current_user_id dependency             chat endpoints: Depends(current_user_id)
-record_cost()                          record_chat_usage() → log_chat_usage() / record_cost()
+record_cost()                          LLMBudgetCallback → record_cost() (per LLM call)
 init_shared_db(), ensure_dev_user()    Called in lifespan
 ```
 
@@ -70,30 +70,40 @@ A user logged in at `weather.flyfun.aero` is automatically authenticated at `map
 | `/api/aviation-agent/feedback` | **Yes** | User attribution |
 | `/api/aviation-agent/quick-actions` | No | Static data |
 
-### Rate Limiting
+### Chat limits and LLM spend cap (abuse protection)
 
-Per-user daily limit (20 messages/day, free tier):
+The chat is public (anonymous trial), so every limit is server-side and global, sized against the
+2026-12-08 scanner (throwaway accounts on a catch-all domain, paired concurrent "burst" requests,
+oversized and injected inputs; see the digitalocean repo `designs/security/incident-2026-12-08-weather-scan.md`).
+There is one chat endpoint, `POST /api/aviation-agent/chat/stream` (the non-streaming `/chat` was removed).
 
-```python
-# chat_usage.py
-DAILY_CHAT_LIMIT = 20
+Per request, in order:
+1. **Spend cap** (`shared/aviation_agent/budget.py`): `check_budget()` returns 503 when today's or this
+   month's `flyfun-maps` spend in `cost_ledger` has reached `LLM_DAILY_BUDGET_USD` / `LLM_MONTHLY_BUDGET_USD`
+   (always on with `ENVIRONMENT=production`: defaults $1/day, $10/month).
+2. **Reservation** (`api/chat_usage.py: reserve_chat`): under a lock, checks and then records the chat
+   *before* the agent runs, so concurrent requests can't all pass a count:
+   20/day per signed-in user, 3/day per anonymous cookie (403 `trial_exhausted`), `CHAT_ANON_GLOBAL_DAILY_LIMIT`
+   (20) for all anonymous chats, `CHAT_PER_IP_DAILY_LIMIT` (20, in memory) per trusted client IP, and
+   `CHAT_GLOBAL_DAILY_LIMIT` (60) for everything. Client IP comes from `api/client_ip.py` (`X-Real-IP`,
+   never the spoofable leftmost `X-Forwarded-For`).
+3. **Concurrency**: at most `CHAT_MAX_CONCURRENT` (3) agent runs in flight; extra requests get an SSE error.
+4. **Input bounds** (`adapters/fastapi_io.py`): user message ≤ 2,000 chars, ≤ 30 messages, only the newest
+   history within 24,000 chars reaches the LLM, client `system` messages are dropped.
+5. **Per call**: every LLM (built by `llm_factory`) carries `LLMBudgetCallback`, which re-checks the cap before
+   the call (fails closed if the ledger can't be read) and writes the call's cost to `cost_ledger`
+   right after it (`action=llm:<role>`, user = signed-in id, `anonymous`, or `unattributed` for calls outside a
+   chat such as MCP rules tools). `max_tokens` in the agent config bounds each call's output. This layer also
+   covers the MCP server, which shares the config and database.
 
-def check_chat_rate_limit(db, user_id):
-    count = get_today_chat_count(db, user_id)
-    if count >= DAILY_CHAT_LIMIT:
-        raise HTTPException(429, "Daily chat limit reached")
-```
-
-Rate limit is checked **before** the streaming generator starts (avoids wasting LLM tokens on a request that will be rejected).
+The provider-side spend limit on the API key is the final backstop.
 
 ### Usage Logging
 
-After each chat stream completes, `record_chat_usage()` takes the `tokens` dict of the SSE `done` event (per-model tokens + estimated `cost_usd`, see `AGENT_STREAMING.md`) and:
-1. Signed in: writes `ChatUsageRow` (user_id, models, tokens, cost_usd, thread_id, persona_id). Anonymous: writes `AnonChatUsageRow` (trial rate limit only).
-2. If cost > 0, calls `record_cost()` on the shared `CostLedgerRow` (service=`flyfun-maps`, action=`chat`, reference_id=thread_id), for **anonymous chats too** under `user_id="anonymous"` (anon_id in metadata). All chat LLM spend is therefore `SELECT SUM(cost) FROM cost_ledger WHERE service='flyfun-maps'`.
-3. Logs one `Chat usage: ... cost_usd=...` line. The same `usage` dict is also written to the conversation log JSON (`logs/conversations/<date>.json`).
-
-Costs are estimates from `MODEL_PRICING`. The hard cap is the spend limit on the provider API key.
+When the stream ends, `finalize_chat_usage()` fills the reserved `ChatUsageRow` (models, tokens, cost_usd)
+from the SSE `done` event and logs one `Chat usage: ... cost_usd=...` line; the same usage dict goes into the
+conversation log JSON. Only input/output/total tokens are sent to the browser.
+Total chat LLM spend: `SELECT DATE(created_at), SUM(cost) FROM cost_ledger WHERE service='flyfun-maps' GROUP BY 1`.
 
 ### Security Headers
 

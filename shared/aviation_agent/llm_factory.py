@@ -18,6 +18,8 @@ from langchain_core.output_parsers.openai_tools import PydanticToolsParser
 from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel
 
+from .budget import LLMBudgetCallback
+
 if TYPE_CHECKING:
     from .behavior_config import LLMConfig
 
@@ -64,9 +66,12 @@ def create_llm(
     request_timeout: int = 60,
     thinking: Optional[Dict[str, Any]] = None,
     effort: Optional[str] = None,
+    max_tokens: Optional[int] = None,
     config_name: Optional[str] = None,
 ) -> BaseChatModel:
     """Build a chat model for `provider`/`model`.
+
+    Every model carries an `LLMBudgetCallback` (spend cap + cost ledger, see budget.py).
 
     Raises RuntimeError with an actionable message when the model is missing,
     the provider is unknown, its API key is not set, or its package is not installed.
@@ -105,7 +110,10 @@ def create_llm(
         "streaming": streaming,
         "max_retries": max_retries,
         "timeout": request_timeout,
+        "callbacks": [LLMBudgetCallback(role)],
     }
+    if max_tokens is not None:
+        kwargs["max_tokens"] = max_tokens
     if temperature is not None and reg["supports_temperature"]:
         kwargs["temperature"] = temperature
     if reg["supports_thinking_effort"]:
@@ -144,6 +152,7 @@ def create_llm_from_config(
         request_timeout=llm_config.request_timeout,
         thinking=llm_config.thinking,
         effort=llm_config.effort,
+        max_tokens=llm_config.max_tokens,
         config_name=config_name,
     )
 

@@ -163,6 +163,9 @@ JSON files in `configs/aviation_agent/`:
 - `request_timeout`: Timeout per request in seconds (default: 60)
 - `thinking` (Anthropic only): passed as the request `thinking` param, e.g. `{"type": "between_tools"}` (Sonnet 5.5: thinking off) or `{"type": "disabled"}` (Haiku 5.5)
 - `effort` (Anthropic only): `"low"`/`"medium"`/`"high"` → `output_config.effort`
+- `max_tokens`: output cap per call (bounds the cost of one call; planner 1024, formatter 2048, router 256)
+
+Every model built by the factory also carries `LLMBudgetCallback` (spend cap + per-call cost ledger), see `AUTH_USAGE.md`.
 
 **Multi-Provider Support:**
 

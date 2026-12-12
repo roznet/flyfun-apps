@@ -23,6 +23,8 @@ class LLMConfig(BaseModel):
     thinking: Optional[Dict[str, Any]] = None
     # Anthropic only: output_config.effort.
     effort: Optional[Literal["low", "medium", "high"]] = None
+    # Cap on output tokens per call (bounds the cost of one call). None = provider default.
+    max_tokens: Optional[int] = Field(default=None, ge=1, le=64000)
 
 
 class LLMsConfig(BaseModel):

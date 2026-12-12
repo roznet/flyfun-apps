@@ -11,7 +11,8 @@
         "type": "between_tools"
       },
       "effort": "low",
-      "streaming": false
+      "streaming": false,
+      "max_tokens": 1024
     },
     "formatter": {
       "provider": "anthropic",
@@ -21,7 +22,8 @@
         "type": "between_tools"
       },
       "effort": "medium",
-      "streaming": true
+      "streaming": true,
+      "max_tokens": 2048
     },
     "router": {
       "provider": "anthropic",
@@ -31,7 +33,8 @@
         "type": "disabled"
       },
       "effort": "low",
-      "streaming": false
+      "streaming": false,
+      "max_tokens": 256
     },
     "rules": null
   },

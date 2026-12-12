@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -18,10 +19,7 @@ from flyfun_common.db import current_user_id, optional_user_id, SessionLocal
 
 from shared.aviation_agent.adapters import (
     ChatRequest,
-    ChatResponse,
     build_agent,
-    build_chat_response,
-    run_aviation_agent,
     stream_aviation_agent,
 )
 from shared.aviation_agent.adapters.logging import (
@@ -29,7 +27,15 @@ from shared.aviation_agent.adapters.logging import (
     log_conversation_from_state,
     log_feedback,
 )
+from shared.aviation_agent.budget import (
+    LLMBudgetExceeded,
+    check_budget,
+    reset_cost_attribution,
+    set_cost_attribution,
+)
 from shared.aviation_agent.config import AviationAgentSettings, get_settings
+
+from api.client_ip import get_client_ip
 
 router = APIRouter(tags=["aviation-agent"])
 logger = logging.getLogger(__name__)
@@ -38,9 +44,18 @@ logger = logging.getLogger(__name__)
 _langsmith_client = None
 
 
+def langsmith_enabled() -> bool:
+    """LangSmith is used only when tracing is explicitly switched on (and has a key)."""
+    tracing = (os.getenv("LANGSMITH_TRACING") or os.getenv("LANGCHAIN_TRACING_V2") or "").lower() == "true"
+    has_key = bool(os.getenv("LANGSMITH_API_KEY") or os.getenv("LANGCHAIN_API_KEY"))
+    return tracing and has_key
+
+
 def _get_langsmith_client():
-    """Get or create LangSmith client (lazy initialization)."""
+    """Get or create LangSmith client (lazy initialization); None when LangSmith is off."""
     global _langsmith_client
+    if not langsmith_enabled():
+        return None
     if _langsmith_client is None:
         try:
             from langsmith import Client
@@ -86,41 +101,18 @@ def feature_enabled(settings: Optional[AviationAgentSettings] = None) -> bool:
     return bool(settings.enabled)
 
 
-@router.post("/chat", response_model=ChatResponse)
-def aviation_agent_chat(
-    request: ChatRequest,
-    user_id: str = Depends(current_user_id),
-    settings: AviationAgentSettings = Depends(get_settings),
-) -> ChatResponse:
-    """
-    Non-streaming chat endpoint.
+# Global cap on agent runs in flight (single server process). Bounds how far
+# concurrent requests can overshoot the LLM budget, and stops one client from
+# monopolising the server.
+MAX_CONCURRENT_CHATS = int(os.getenv("CHAT_MAX_CONCURRENT", "3"))
+_chat_slots = threading.BoundedSemaphore(MAX_CONCURRENT_CHATS)
 
-    Args:
-        request: ChatRequest with messages, persona_id, and optional thread_id.
-            If thread_id is provided, continues an existing conversation.
-            If thread_id is None, starts a new conversation.
+# Only these token fields go back to the browser; cost and per-model detail stay server-side.
+_CLIENT_TOKEN_FIELDS = ("input", "output", "total")
 
-    Returns:
-        ChatResponse with answer, metadata, and thread_id for continuation.
-    """
-    if not settings.enabled:
-        raise HTTPException(status_code=404, detail="Aviation agent is disabled.")
 
-    # Generate thread_id if not provided (new conversation)
-    thread_id = request.thread_id or _generate_thread_id()
-
-    try:
-        state = run_aviation_agent(
-            request.to_langchain(),
-            settings=settings,
-            persona_id=request.persona_id,
-            thread_id=thread_id,
-        )
-    except Exception as exc:  # pragma: no cover - runtime failure surfaced to clients
-        logger.exception("Aviation agent failed")
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-    return build_chat_response(state, thread_id=thread_id)
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 @router.post("/chat/stream")
@@ -132,10 +124,13 @@ async def aviation_agent_chat_stream(
     session_id: Optional[str] = None,  # Extract from header if available
 ) -> StreamingResponse:
     """
-    SSE streaming chat endpoint.
+    SSE streaming chat endpoint (the only chat endpoint: every agent run goes
+    through these limits).
 
-    Authenticated users get 20 queries/day. Anonymous users get 3 trial
-    queries/day tracked via a ``flyfun_anon`` cookie.
+    Signed-in users get 20 queries/day, anonymous users 3 trial queries/day
+    (``flyfun_anon`` cookie), with global, anonymous-total and per-IP daily caps
+    on top (see api/chat_usage.py). Every LLM call is also checked against the
+    LLM spend cap and costed in the shared ledger (shared/aviation_agent/budget.py).
 
     Returns:
         StreamingResponse with SSE events including thread_id in the 'done' event.
@@ -143,26 +138,29 @@ async def aviation_agent_chat_stream(
     if not settings.enabled:
         raise HTTPException(status_code=404, detail="Aviation agent is disabled.")
 
-    # Rate-limit: authenticated vs anonymous trial
-    from api.chat_usage import (
-        check_chat_rate_limit, check_anon_rate_limit, record_chat_usage,
-        ANON_COOKIE_NAME,
-    )
+    from api.chat_usage import ANON_COOKIE_NAME, finalize_chat_usage, reserve_chat
 
-    anon_id: str | None = None
-    if user_id:
-        db_session = SessionLocal()
-        try:
-            check_chat_rate_limit(db_session, user_id)
-        finally:
-            db_session.close()
-    else:
-        anon_id = http_request.cookies.get(ANON_COOKIE_NAME) or uuid.uuid4().hex
-        db_session = SessionLocal()
-        try:
-            check_anon_rate_limit(db_session, anon_id)
-        finally:
-            db_session.close()
+    # 1. Spend cap: refuse cleanly before anything is reserved or run.
+    try:
+        check_budget()
+    except LLMBudgetExceeded as exc:
+        raise HTTPException(status_code=503, detail="The assistant is paused (usage cap reached). Try again later.") from exc
+
+    # 2. Rate limits, checked and reserved atomically before the agent runs.
+    anon_id = None if user_id else (http_request.cookies.get(ANON_COOKIE_NAME) or uuid.uuid4().hex)
+    thread_id = request.thread_id or _generate_thread_id()
+    db_session = SessionLocal()
+    try:
+        usage_row_id = reserve_chat(
+            db_session,
+            user_id=user_id,
+            anon_id=anon_id,
+            client_ip=get_client_ip(http_request),
+            thread_id=thread_id,
+            persona_id=request.persona_id,
+        )
+    finally:
+        db_session.close()
 
     try:
         graph = build_agent(settings=settings)
@@ -173,13 +171,17 @@ async def aviation_agent_chat_stream(
         if not session_id:
             session_id = getattr(request, 'session_id', None) or f"session_{int(time.time())}"
 
-        # Generate thread_id if not provided (new conversation)
-        thread_id = request.thread_id or _generate_thread_id()
-
         # Setup conversation logging
         log_dir = Path(os.getenv("CONVERSATION_LOG_DIR", "logs/conversations"))
 
         async def event_generator():
+            # 3. Concurrency: taken here (not before) so a stream that never
+            # starts can never leak a slot.
+            if not _chat_slots.acquire(blocking=False):
+                logger.warning("Chat refused: %d chats already in flight", MAX_CONCURRENT_CHATS)
+                yield _sse("error", {"message": "The assistant is busy. Please try again in a minute."})
+                return
+            attribution = set_cost_attribution(user_id, anon_id=anon_id, reference_id=thread_id)
             final_state = None
             run_id = None
             captured_tokens: dict = {}
@@ -204,13 +206,23 @@ async def aviation_agent_chat_stream(
                     if event_name == "done":
                         run_id = event_data.get("run_id")
                         captured_tokens = event_data.get("tokens", {}) or {}
+                        event_data = {
+                            **event_data,
+                            "tokens": {k: captured_tokens.get(k, 0) for k in _CLIENT_TOKEN_FIELDS},
+                        }
 
-                    yield f"event: {event_name}\ndata: {json.dumps(event_data, ensure_ascii=False)}\n\n"
+                    yield _sse(event_name, event_data)
 
                     if time.time() - stream_start > stream_timeout:
-                        yield f"event: error\ndata: {json.dumps({'detail': 'Stream timeout exceeded'})}\n\n"
+                        yield _sse("error", {"detail": "Stream timeout exceeded"})
                         break
             finally:
+                _chat_slots.release()
+                try:
+                    reset_cost_attribution(attribution)
+                except ValueError:
+                    pass  # generator finalised in another context; nothing to restore
+
                 # After streaming completes, log conversation using captured state
                 try:
                     end_time = time.time()
@@ -233,17 +245,17 @@ async def aviation_agent_chat_stream(
                 except Exception as e:
                     logger.error(f"Error in conversation logging: {e}", exc_info=True)
 
-                # Log chat usage and cost
+                # Fill in tokens/cost on the reserved usage row
                 try:
                     usage_db = SessionLocal()
                     try:
-                        record_chat_usage(
+                        finalize_chat_usage(
                             usage_db,
+                            usage_row_id,
                             user_id=user_id,
                             anon_id=anon_id,
                             tokens=captured_tokens,
                             thread_id=thread_id,
-                            persona_id=request.persona_id,
                         )
                         usage_db.commit()
                     except Exception as e:
@@ -277,7 +289,7 @@ async def aviation_agent_chat_stream(
         return streaming_response
     except Exception as exc:
         logger.exception("Aviation agent streaming failed")
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail="The assistant is unavailable right now.") from exc
 
 
 @router.get("/quick-actions", response_model=QuickActionsResponse)
@@ -354,7 +366,7 @@ async def submit_feedback(
     client = _get_langsmith_client()
     feedback_id = None
     if client is None:
-        logger.warning("LangSmith client not available, feedback not recorded to LangSmith")
+        logger.debug("LangSmith off: feedback saved locally only")
     else:
         try:
             feedback = client.create_feedback(
