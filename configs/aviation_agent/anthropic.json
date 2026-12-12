@@ -1,24 +1,36 @@
 {
   "version": "1.0",
   "name": "anthropic",
-  "description": "Aviation agent using Anthropic Claude models",
+  "description": "Aviation agent using Anthropic Claude models (Sonnet 5.5; embeddings still OpenAI, reranking Cohere)",
   "llms": {
     "planner": {
       "provider": "anthropic",
-      "model": "claude-sonnet-4-6",
-      "temperature": 0.0,
+      "model": "claude-sonnet-5-5",
+      "temperature": null,
+      "thinking": {
+        "type": "between_tools"
+      },
+      "effort": "low",
       "streaming": false
     },
     "formatter": {
       "provider": "anthropic",
-      "model": "claude-sonnet-4-6",
-      "temperature": 0.0,
+      "model": "claude-sonnet-5-5",
+      "temperature": null,
+      "thinking": {
+        "type": "between_tools"
+      },
+      "effort": "medium",
       "streaming": true
     },
     "router": {
       "provider": "anthropic",
-      "model": "claude-haiku-4-5-20251001",
-      "temperature": 0.0,
+      "model": "claude-haiku-5-5",
+      "temperature": null,
+      "thinking": {
+        "type": "disabled"
+      },
+      "effort": "low",
       "streaming": false
     },
     "rules": null

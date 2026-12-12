@@ -31,7 +31,7 @@ flyfun-common (shared)                 flyfun-apps (this project)
 UserRow, ApiTokenRow, CostLedgerRow    ChatUsageRow
 create_auth_router()                   /auth/me override (adds chat_usage)
 current_user_id dependency             chat endpoints: Depends(current_user_id)
-record_cost()                          log_chat_usage() → record_cost()
+record_cost()                          record_chat_usage() → log_chat_usage() / record_cost()
 init_shared_db(), ensure_dev_user()    Called in lifespan
 ```
 
@@ -88,10 +88,12 @@ Rate limit is checked **before** the streaming generator starts (avoids wasting 
 
 ### Usage Logging
 
-After each chat stream completes:
-1. Token counts captured from the SSE `done` event
-2. `ChatUsageRow` written (user_id, model, tokens, thread_id, persona_id)
-3. `record_cost()` called on shared `CostLedgerRow` (service=`flyfun-maps`, action=`chat`)
+After each chat stream completes, `record_chat_usage()` takes the `tokens` dict of the SSE `done` event (per-model tokens + estimated `cost_usd`, see `AGENT_STREAMING.md`) and:
+1. Signed in: writes `ChatUsageRow` (user_id, models, tokens, cost_usd, thread_id, persona_id). Anonymous: writes `AnonChatUsageRow` (trial rate limit only).
+2. If cost > 0, calls `record_cost()` on the shared `CostLedgerRow` (service=`flyfun-maps`, action=`chat`, reference_id=thread_id), for **anonymous chats too** under `user_id="anonymous"` (anon_id in metadata). All chat LLM spend is therefore `SELECT SUM(cost) FROM cost_ledger WHERE service='flyfun-maps'`.
+3. Logs one `Chat usage: ... cost_usd=...` line. The same `usage` dict is also written to the conversation log JSON (`logs/conversations/<date>.json`).
+
+Costs are estimates from `MODEL_PRICING`. The hard cap is the spend limit on the provider API key.
 
 ### Security Headers
 

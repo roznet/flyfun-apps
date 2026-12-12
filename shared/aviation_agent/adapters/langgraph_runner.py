@@ -9,6 +9,7 @@ from langchain_core.messages import BaseMessage
 from langchain_core.runnables import Runnable
 
 from ..config import AviationAgentSettings, get_settings, get_behavior_config
+from ..llm_factory import create_llm
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +114,8 @@ def build_agent(
         streaming=behavior_config.llms.planner.streaming,
         max_retries=behavior_config.llms.planner.max_retries,
         request_timeout=behavior_config.llms.planner.request_timeout,
+        thinking=behavior_config.llms.planner.thinking,
+        effort=behavior_config.llms.planner.effort,
     )
 
     formatter_llm = _resolve_llm(
@@ -125,6 +128,8 @@ def build_agent(
         streaming=behavior_config.llms.formatter.streaming,
         max_retries=behavior_config.llms.formatter.max_retries,
         request_timeout=behavior_config.llms.formatter.request_timeout,
+        thinking=behavior_config.llms.formatter.thinking,
+        effort=behavior_config.llms.formatter.effort,
     )
 
     tool_context = settings.build_tool_context()
@@ -211,25 +216,6 @@ def run_aviation_agent(
     return result
 
 
-_PROVIDER_REGISTRY = {
-    "openai": {
-        "class_path": "langchain_openai.ChatOpenAI",
-        "api_key_env": "OPENAI_API_KEY",
-        "extra_kwargs": lambda streaming: {"stream_usage": streaming},
-    },
-    "anthropic": {
-        "class_path": "langchain_anthropic.ChatAnthropic",
-        "api_key_env": "ANTHROPIC_API_KEY",
-        "extra_kwargs": lambda streaming: {"cache_control": {"type": "ephemeral"}},
-    },
-    "google": {
-        "class_path": "langchain_google_genai.ChatGoogleGenerativeAI",
-        "api_key_env": "GOOGLE_API_KEY",
-        "extra_kwargs": lambda streaming: {},
-    },
-}
-
-
 def _resolve_llm(
     llm: Optional[Runnable],
     model_name: Optional[str],
@@ -237,85 +223,26 @@ def _resolve_llm(
     *,
     provider: str = "openai",
     config_name: Optional[str] = None,
-    temperature: float = 0.0,
+    temperature: Optional[float] = 0.0,
     streaming: bool = False,
     max_retries: int = 3,
     request_timeout: int = 60,
+    thinking: Optional[dict] = None,
+    effort: Optional[str] = None,
 ) -> Runnable:
-    """
-    Resolve an LLM instance with retry configuration.
-
-    Supports multiple providers (openai, anthropic, google) via a registry.
-    Each provider's LangChain integration is imported lazily.
-
-    Args:
-        llm: Existing LLM instance (returned as-is if provided)
-        model_name: Model name from config
-        role: Role name for error messages (planner, formatter, etc.)
-        provider: LLM provider name ("openai", "anthropic", "google")
-        config_name: Config file name for error messages
-        temperature: LLM temperature setting
-        streaming: Whether to enable streaming
-        max_retries: Number of retries for transient failures (from config)
-        request_timeout: Timeout per request in seconds (from config)
-
-    Returns:
-        Configured LLM instance with retry support
-    """
+    """Return `llm` if given, otherwise build one via the shared LLM factory."""
     if llm is not None:
         return llm
-    if not model_name:
-        config_hint = f" in configs/aviation_agent/{config_name}.json" if config_name else ""
-        raise RuntimeError(
-            f"No {role} LLM configured. Set llms.{role}.model{config_hint} or pass an llm instance."
-        )
-
-    if provider not in _PROVIDER_REGISTRY:
-        raise RuntimeError(
-            f"Unknown LLM provider '{provider}' for {role}. "
-            f"Supported providers: {', '.join(sorted(_PROVIDER_REGISTRY))}"
-        )
-
-    reg = _PROVIDER_REGISTRY[provider]
-
-    # Check API key is available
-    import os
-    api_key_env = reg["api_key_env"]
-    if not os.environ.get(api_key_env):
-        raise RuntimeError(
-            f"{api_key_env} environment variable is required for provider '{provider}' ({role} LLM). "
-            f"Set it in your .env file or environment."
-        )
-
-    # Dynamically import the provider class
-    module_path, class_name = reg["class_path"].rsplit(".", 1)
-    try:
-        import importlib
-        module = importlib.import_module(module_path)
-        llm_class = getattr(module, class_name)
-    except (ImportError, AttributeError) as exc:
-        raise RuntimeError(
-            f"Cannot import {reg['class_path']} for {role} LLM. "
-            f"Install the required package: pip install {module_path.replace('.', '-')}"
-        ) from exc
-
-    # Build common kwargs
-    kwargs = {
-        "model": model_name,
-        "temperature": temperature,
-        "streaming": streaming,
-        "max_retries": max_retries,
-        "timeout": request_timeout,
-    }
-    # Add provider-specific kwargs
-    kwargs.update(reg["extra_kwargs"](streaming))
-
-    llm_instance = llm_class(**kwargs)
-
-    logger.debug(
-        f"Created {role} LLM: provider={provider}, model={model_name}, "
-        f"max_retries={max_retries}, timeout={request_timeout}s"
+    return create_llm(
+        provider=provider,
+        model=model_name,
+        role=role,
+        temperature=temperature,
+        streaming=streaming,
+        max_retries=max_retries,
+        request_timeout=request_timeout,
+        thinking=thinking,
+        effort=effort,
+        config_name=config_name,
     )
-
-    return llm_instance
 

@@ -203,7 +203,7 @@ shared/aviation_agent/
   adapters/
     streaming.py            # SSE streaming adapter
     logging.py              # Conversation logging
-    langgraph_runner.py     # Orchestration, provider factory (_resolve_llm, _PROVIDER_REGISTRY)
+    langgraph_runner.py     # Orchestration (LLMs built via ../llm_factory.py)
 
 shared/
   aircraft_speeds.py        # GA aircraft speed lookup

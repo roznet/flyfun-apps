@@ -145,8 +145,7 @@ async def aviation_agent_chat_stream(
 
     # Rate-limit: authenticated vs anonymous trial
     from api.chat_usage import (
-        check_chat_rate_limit, log_chat_usage,
-        check_anon_rate_limit, log_anon_usage,
+        check_chat_rate_limit, check_anon_rate_limit, record_chat_usage,
         ANON_COOKIE_NAME,
     )
 
@@ -183,8 +182,7 @@ async def aviation_agent_chat_stream(
         async def event_generator():
             final_state = None
             run_id = None
-            captured_input_tokens = 0
-            captured_output_tokens = 0
+            captured_tokens: dict = {}
             try:
                 stream_timeout = 300  # 5 minute max for a single chat response
                 stream_start = time.time()
@@ -205,9 +203,7 @@ async def aviation_agent_chat_stream(
                     # Capture run_id and token counts from done event
                     if event_name == "done":
                         run_id = event_data.get("run_id")
-                        tokens = event_data.get("tokens", {})
-                        captured_input_tokens = tokens.get("input", 0)
-                        captured_output_tokens = tokens.get("output", 0)
+                        captured_tokens = event_data.get("tokens", {}) or {}
 
                     yield f"event: {event_name}\ndata: {json.dumps(event_data, ensure_ascii=False)}\n\n"
 
@@ -229,6 +225,7 @@ async def aviation_agent_chat_stream(
                             end_time=end_time,
                             log_dir=log_dir,
                             run_id=run_id,
+                            usage=captured_tokens,
                         )
                         logger.info("Conversation logged successfully")
                     else:
@@ -240,18 +237,14 @@ async def aviation_agent_chat_stream(
                 try:
                     usage_db = SessionLocal()
                     try:
-                        if user_id:
-                            log_chat_usage(
-                                usage_db,
-                                user_id,
-                                model=settings.model_name,
-                                input_tokens=captured_input_tokens,
-                                output_tokens=captured_output_tokens,
-                                thread_id=thread_id,
-                                persona_id=request.persona_id,
-                            )
-                        elif anon_id:
-                            log_anon_usage(usage_db, anon_id)
+                        record_chat_usage(
+                            usage_db,
+                            user_id=user_id,
+                            anon_id=anon_id,
+                            tokens=captured_tokens,
+                            thread_id=thread_id,
+                            persona_id=request.persona_id,
+                        )
                         usage_db.commit()
                     except Exception as e:
                         usage_db.rollback()
