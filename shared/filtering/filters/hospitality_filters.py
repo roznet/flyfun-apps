@@ -8,7 +8,7 @@ They follow a "fail-closed" approach: airports are excluded if data is unavailab
 import logging
 from typing import Any, Optional, TYPE_CHECKING
 from euro_aip.models.airport import Airport
-from .base import Filter
+from .base import Filter, as_bool
 
 if TYPE_CHECKING:
     from shared.tool_context import ToolContext
@@ -16,119 +16,119 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class HotelFilter(Filter):
+AT_AIRPORT = "at_airport"
+VICINITY = "vicinity"
+_LEVELS = (AT_AIRPORT, VICINITY)
+
+# Aliases accepted from callers, mapped to the canonical level.
+# Integers follow the web app encoding (1=vicinity, 2=at_airport).
+_ALIASES = {
+    "any": VICINITY,
+    "nearby": VICINITY,
+    "on_site": AT_AIRPORT,
+    "onsite": AT_AIRPORT,
+    "on_field": AT_AIRPORT,
+}
+_INT_LEVELS = {1: VICINITY, 2: AT_AIRPORT}
+
+
+class _HospitalityFilter(Filter):
     """
-    Filter airports by hotel availability.
+    Filter airports by hotel/restaurant availability.
 
     Filter values:
-        - "vicinity": Has hotel nearby or at airport (includes at_airport)
-        - "at_airport": Hotel on-site at the airport only (most restrictive)
-        - None: No filter applied
-
-    Semantics: "vicinity" is less restrictive and includes "at_airport" because
-    if a hotel is at the airport, it's definitely in the vicinity.
+        - "vicinity": available nearby or at the airport (includes at_airport)
+        - "at_airport": on-site at the airport only (most restrictive)
+        - True is accepted and means "vicinity"; False means no filter.
 
     Fail-closed behavior: Excludes airports when:
         - GA service is unavailable
         - No data for airport
-        - hotel_info is "unknown" or None
+        - the info is "unknown" or None
     """
 
+    # Key in GAFriendlinessService.get_summary_dict()
+    info_key: str = ""
+
+    def normalize(self, value: Any) -> Optional[str]:
+        if value is None or value == "":
+            return None
+        if isinstance(value, bool):
+            return VICINITY if value else None
+        if isinstance(value, int) and value in _INT_LEVELS:
+            return _INT_LEVELS[value]
+        if isinstance(value, int) and value <= 0:
+            return None  # web app encoding: 0/-1 mean "no filter"
+        if isinstance(value, str):
+            lowered = value.strip().lower()
+            if lowered in _LEVELS:
+                return lowered
+            if lowered in _ALIASES:
+                return _ALIASES[lowered]
+            try:
+                return VICINITY if as_bool(lowered) else None
+            except ValueError:
+                pass
+        raise ValueError(f"expected 'at_airport', 'vicinity' or true, got {value!r}")
+
+    def _info(self, airport: Airport, context: Optional["ToolContext"]) -> Optional[str]:
+        """Return 'at_airport', 'vicinity' or 'none', or None when unknown."""
+        if not context or not context.ga_friendliness_service:
+            return None
+        summary = context.ga_friendliness_service.get_summary_dict(airport.ident)
+        if not summary or not summary.get("has_data"):
+            return None
+        info = summary.get(self.info_key)
+        if info is None or info == "unknown":
+            return None
+        return info
+
+    def apply(
+        self,
+        airport: Airport,
+        value: Any,
+        context: Optional["ToolContext"] = None,
+    ) -> bool:
+        if value is None:
+            return True  # No filter applied
+
+        try:
+            info = self._info(airport, context)
+        except Exception as e:
+            logger.warning(f"Error applying {self.name} filter to {airport.ident}: {e}")
+            return False  # Error - exclude (fail closed)
+
+        if info is None:
+            return False  # No known data - exclude
+
+        if value == AT_AIRPORT:
+            return info == AT_AIRPORT
+        if value == VICINITY:
+            # "vicinity" includes "at_airport"
+            return info in (AT_AIRPORT, VICINITY)
+        # normalize() only produces the two levels; anything else is a caller
+        # bypassing it, and we fail closed rather than return everything.
+        return False
+
+    def describe(self, airport: Airport, context: Optional["ToolContext"] = None) -> Any:
+        try:
+            return self._info(airport, context)
+        except Exception:
+            return None
+
+    def has_data(self, airport: Airport, context: Optional["ToolContext"] = None) -> bool:
+        return self.describe(airport, context) is not None
+
+
+class HotelFilter(_HospitalityFilter):
+    """Filter airports by hotel availability."""
     name = "hotel"
-    description = "Filter by hotel availability (at_airport|vicinity)"
-
-    def apply(
-        self,
-        airport: Airport,
-        value: Any,
-        context: Optional["ToolContext"] = None,
-    ) -> bool:
-        if value is None:
-            return True  # No filter applied
-
-        if not context or not context.ga_friendliness_service:
-            return False  # No GA service - exclude (fail closed for AIP filters)
-
-        try:
-            # Use service method for consistent data access
-            summary = context.ga_friendliness_service.get_summary_dict(airport.ident)
-            if not summary or not summary.get("has_data"):
-                return False  # No data - exclude
-
-            # hotel_info is a string: "at_airport", "vicinity", "none", "unknown", or None
-            hotel_info = summary.get("hotel_info")
-            if hotel_info is None or hotel_info == "unknown":
-                return False  # No known data - exclude
-
-            if value == "at_airport":
-                # Most restrictive: only at airport
-                return hotel_info == "at_airport"
-            elif value in ("vicinity", "any"):
-                # Less restrictive: at_airport OR vicinity (any available)
-                # "any" is treated same as "vicinity" for backwards compatibility
-                return hotel_info in ("at_airport", "vicinity")
-            else:
-                return True  # Unknown filter value - don't filter
-
-        except Exception as e:
-            logger.warning(f"Error applying hotel filter to {airport.ident}: {e}")
-            return False  # Error - exclude (fail closed)
+    description = "Hotel: 'at_airport' (on site) or 'vicinity' (nearby or on site); true means 'vicinity'"
+    info_key = "hotel_info"
 
 
-class RestaurantFilter(Filter):
-    """
-    Filter airports by restaurant availability.
-
-    Filter values:
-        - "vicinity": Has restaurant nearby or at airport (includes at_airport)
-        - "at_airport": Restaurant on-site at the airport only (most restrictive)
-        - None: No filter applied
-
-    Semantics: "vicinity" is less restrictive and includes "at_airport" because
-    if a restaurant is at the airport, it's definitely in the vicinity.
-
-    Fail-closed behavior: Excludes airports when:
-        - GA service is unavailable
-        - No data for airport
-        - restaurant_info is "unknown" or None
-    """
-
+class RestaurantFilter(_HospitalityFilter):
+    """Filter airports by restaurant availability."""
     name = "restaurant"
-    description = "Filter by restaurant availability (at_airport|vicinity)"
-
-    def apply(
-        self,
-        airport: Airport,
-        value: Any,
-        context: Optional["ToolContext"] = None,
-    ) -> bool:
-        if value is None:
-            return True  # No filter applied
-
-        if not context or not context.ga_friendliness_service:
-            return False  # No GA service - exclude (fail closed for AIP filters)
-
-        try:
-            # Use service method for consistent data access
-            summary = context.ga_friendliness_service.get_summary_dict(airport.ident)
-            if not summary or not summary.get("has_data"):
-                return False  # No data - exclude
-
-            # restaurant_info is a string: "at_airport", "vicinity", "none", "unknown", or None
-            restaurant_info = summary.get("restaurant_info")
-            if restaurant_info is None or restaurant_info == "unknown":
-                return False  # No known data - exclude
-
-            if value == "at_airport":
-                # Most restrictive: only at airport
-                return restaurant_info == "at_airport"
-            elif value in ("vicinity", "any"):
-                # Less restrictive: at_airport OR vicinity (any available)
-                # "any" is treated same as "vicinity" for backwards compatibility
-                return restaurant_info in ("at_airport", "vicinity")
-            else:
-                return True  # Unknown filter value - don't filter
-
-        except Exception as e:
-            logger.warning(f"Error applying restaurant filter to {airport.ident}: {e}")
-            return False  # Error - exclude (fail closed)
+    description = "Restaurant: 'at_airport' (on site) or 'vicinity' (nearby or on site); true means 'vicinity'"
+    info_key = "restaurant_info"

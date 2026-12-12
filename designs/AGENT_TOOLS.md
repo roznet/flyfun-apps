@@ -27,9 +27,14 @@ All tools are defined in `shared/airport_tools.py` as the **single source of tru
 
 | Tool | Required Args | Optional Args | Returns |
 |------|--------------|---------------|---------|
-| `search_airports` | `query` | `max_results`, `filters` | List of matching airports |
-| `find_airports_near_location` | `location_query` | `max_distance_nm`, `filters`, `max_hours_notice` | Airports near point |
-| `find_airports_near_route` | `from_location`, `to_location` | `max_distance_nm`, `filters`, `max_leg_time_hours` | Airports along route |
+| `search_airports` | `query` | `max_results`, `filters`, `include_fields` | List of matching airports |
+| `find_airports_near_location` | `location_query` | `max_distance_nm`, `filters`, `max_hours_notice`, `include_fields` | Airports near point |
+| `find_airports_near_route` | `from_location`, `to_location` | `max_distance_nm`, `filters`, `max_leg_time_hours`, `include_fields` | Airports along route |
+
+The `filters` description is generated from `FilterRegistry.llm_description()`. Each
+returned airport carries `matched` (its value per applied filter) and, with
+`include_fields`, `aip_fields`. Ignored filters come back in `filter_warnings`,
+airports dropped for missing data in `excluded_for_missing_data`.
 | `get_airport_details` | `icao_code` | – | Full airport details |
 | `get_notification_for_airport` | `icao` | `day_of_week` | PPR/notification info |
 | `calculate_flight_distance` | `from_location`, `to_location` | `cruise_speed_kts`, `aircraft_type` | Distance and time |
@@ -39,7 +44,7 @@ All tools are defined in `shared/airport_tools.py` as the **single source of tru
 | Tool | Required Args | Optional Args | Returns |
 |------|--------------|---------------|---------|
 | `list_aip_fields` | – | – | Available fields with airport counts |
-| `query_aip_fields` | `field` | `country`, `icao_codes`, `changed_since`, `max_results` | Field values + staleness |
+| `query_aip_fields` | `field` | `country`, `icao_prefix`, `icao_codes`, `contains`, `changed_since`, `max_results` | Field values + staleness |
 
 See `AIP_FIELD_TOOLS_DESIGN.md` for full details.
 

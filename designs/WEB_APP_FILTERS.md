@@ -134,16 +134,32 @@ In `shared/filtering/filters/`, create a new filter:
 
 ```python
 # shared/filtering/filters/my_new_filter.py
-from shared.filtering.base import Filter
+from .base import Filter, as_choice
 
 class MyNewFilter(Filter):
     name = "my_filter"
-    description = "Filter by something"
+    # Shown to LLM clients (MCP + agent) via FilterRegistry.llm_description()
+    description = "Something: 'a' or 'b'"
+    expose_to_llm = True  # False for internal filters
 
-    def apply(self, airport: dict, value: Any, context: dict) -> bool:
-        """Return True if airport passes the filter."""
-        return airport.get("some_field") == value
+    def normalize(self, value):
+        """Canonical value, None for "don't filter", or raise ValueError."""
+        return None if value is None else as_choice(value, ("a", "b"))
+
+    def apply(self, airport, value, context=None) -> bool:
+        """Return True if airport passes the filter (value is normalized)."""
+        return getattr(airport, "some_field", None) == value
+
+    def describe(self, airport, context=None):
+        """The airport's own value, returned to the caller as `matched`."""
+        return getattr(airport, "some_field", None)
+
+    def has_data(self, airport, context=None) -> bool:
+        """False if the airport would be excluded only for lack of data."""
+        return getattr(airport, "some_field", None) is not None
 ```
+
+For a boolean airport attribute, subclass `BooleanFilter` and implement `airport_value(airport)`.
 
 ### Step 2: Register in FilterEngine
 
@@ -436,19 +452,14 @@ function validateFilterValue(key: string, value: any): boolean {
 
 ### Backend Validation
 
-The FilterEngine validates filter values and ignores invalid ones:
-
-```python
-class Filter:
-    def validate(self, value: Any) -> bool:
-        """Return True if value is valid for this filter."""
-        return True  # Override in subclass
-
-    def apply(self, airport: dict, value: Any, context: dict) -> bool:
-        if not self.validate(value):
-            return True  # Skip invalid filter (pass all)
-        # ... actual filtering logic
-```
+`FilterEngine.normalize(filters)` runs each filter's `normalize()` before applying
+anything. Unknown filter names and invalid values are dropped and returned as
+warnings; `apply_with_report()` returns them in `FilterReport.warnings`, together
+with `excluded_for_missing_data` (per filter, how many airports were excluded only
+because `has_data()` is False). The airport tools surface these as
+`filter_warnings` / `excluded_for_missing_data`, and add `matched`
+(`describe_matches()`) to each returned airport. `apply()` keeps returning a plain
+list for the REST API.
 
 ---
 

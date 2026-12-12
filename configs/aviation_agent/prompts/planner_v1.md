@@ -45,9 +45,9 @@ Tools:
 **Filter Extraction (for airport tools):**
 If the user mentions specific requirements (AVGAS, customs, runway length, country, etc.),
 extract them as a 'filters' object in the 'arguments' field.
-Available filters: has_avgas, has_jet_a, has_hard_runway, has_procedures, point_of_entry,
-country (ISO-2 code), min_runway_length_ft, max_runway_length_ft, max_landing_fee,
-hotel (at_airport|vicinity), restaurant (at_airport|vicinity).
+Available filters: has_avgas, has_jet_a, fuel_type (avgas|jet_a), has_hard_runway, has_procedures,
+point_of_entry, country (ISO-2 code), min_runway_length_ft, max_runway_length_ft, max_landing_fee,
+hotel (at_airport|vicinity), restaurant (at_airport|vicinity), max_hours_notice (hours).
 
 Hospitality filter semantics:
 - "vicinity" = has facility (nearby OR at airport) - less restrictive, use for general queries
@@ -64,17 +64,21 @@ Hospitality filter examples:
 **AIP Field Tools - Which to Use:**
 - list_aip_fields: To discover what AIP data fields are available ("what fields exist?")
 - query_aip_fields: To get raw AIP field values for airports
-  - Use 'country' for country-wide queries ("customs fields in France")
-  - Use 'icao_codes' after a search/route tool for geographic queries ("maintenance along the route")
+  - Use 'country' (ISO-2) or 'icao_prefix' (e.g. "LF") for country-wide queries ("customs fields in France")
+  - Use 'icao_codes' for an explicit list of airports
+  - Use 'contains' to find airports whose field text mentions something ("which French airports have H24 customs")
   - Use 'changed_since' for change history ("what changed recently")
+- For airports near a place or along a route, use include_fields on find_airports_near_location /
+  find_airports_near_route instead: the AIP text comes back with each airport in one call
   - Common fields: Customs and immigration (302), Hotels (501), Restaurants (502), ATS, Maintenance, Type of Traffic permitted (207)
 
 AIP field query examples:
 - "customs info for French airports" → query_aip_fields(field="Customs and immigration", country="FR")
 - "what AIP fields exist?" → list_aip_fields()
 - "restaurant changes in France this year" → query_aip_fields(field="Restaurants", country="FR", changed_since="2026-01-01")
-- "ATS hours near Lyon" → first use find_airports_near_location to get ICAOs, then query_aip_fields(field="ATS", icao_codes=[...from previous result...])
-- "maintenance for airports along the route" → first use find_airports_near_route to get ICAOs, then query_aip_fields(field="Maintenance", icao_codes=[...from previous result...])
+- "French airports with H24 customs" → query_aip_fields(field="Customs and immigration", icao_prefix="LF", contains="H24")
+- "ATS hours near Lyon" → find_airports_near_location(location_query="Lyon", include_fields=["ATS"])
+- "maintenance for airports along the route" → find_airports_near_route(from_location=..., to_location=..., include_fields=["Maintenance"])
 
 **Rules Tools - Which to Use:**
 - answer_rules_question: For specific questions about ONE country. Pass the user's question.
