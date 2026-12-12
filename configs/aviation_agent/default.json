@@ -7,19 +7,22 @@
       "provider": "openai",
       "model": "gpt-4o-mini",
       "temperature": 0.0,
-      "streaming": false
+      "streaming": false,
+      "max_tokens": 1024
     },
     "formatter": {
       "provider": "openai",
       "model": "gpt-4o-mini",
       "temperature": 0.0,
-      "streaming": true
+      "streaming": true,
+      "max_tokens": 2048
     },
     "router": {
       "provider": "openai",
       "model": "gpt-4o-mini",
       "temperature": 0.0,
-      "streaming": false
+      "streaming": false,
+      "max_tokens": 256
     },
     "rules": null
   },

@@ -6,6 +6,8 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 from langchain_core.messages import BaseMessage
 
+from ..usage import LLMUsage
+
 logger = logging.getLogger(__name__)
 
 
@@ -44,9 +46,8 @@ async def stream_aviation_agent(
         - {"event": "done", "data": {"session_id": "...", "thread_id": "...", "tokens": {...}}}
         - {"event": "error", "data": {"message": "..."}} - Error occurred
     """
-    # Track token usage across all LLM calls
-    total_input_tokens = 0
-    total_output_tokens = 0
+    # Track token usage and cost across all LLM calls (per model)
+    usage = LLMUsage()
     final_state = None
 
     # Generate a unique run ID for LangSmith tracing
@@ -148,49 +149,11 @@ async def stream_aviation_agent(
                         }
                     }
             
-            # Track token usage from LLM calls (LangGraph standard pattern)
+            # Track token usage from LLM calls. Counted only here (once per
+            # finished call, streamed or not) - never from stream chunks too.
             elif kind == "on_llm_end" or kind == "on_chat_model_end":
-                # Extract token usage from LLM response
-                # Output might be an AIMessage object, not a dict
-                output = event.get("data", {}).get("output")
-                
-                # Try different paths for token usage
-                usage = None
-                if hasattr(output, "response_metadata"):
-                    # AIMessage object
-                    usage = output.response_metadata.get("token_usage") if output.response_metadata else None
-                elif isinstance(output, dict):
-                    # Dict output
-                    usage = (
-                        output.get("response_metadata", {}).get("token_usage") or
-                        output.get("token_usage")
-                    )
-                
-                # Also check event data directly
-                if not usage:
-                    usage = event.get("data", {}).get("token_usage")
-                
-                if usage:
-                    if isinstance(usage, dict):
-                        total_input_tokens += usage.get("prompt_tokens", 0)
-                        total_output_tokens += usage.get("completion_tokens", 0)
-                    elif hasattr(usage, "prompt_tokens"):
-                        # TokenUsage object
-                        total_input_tokens += usage.prompt_tokens or 0
-                        total_output_tokens += usage.completion_tokens or 0
+                usage.record_message(event.get("data", {}).get("output"))
 
-                # Fallback: check standardized usage_metadata (Anthropic, Google providers)
-                # LangChain AIMessage populates usage_metadata with input_tokens/output_tokens
-                if not usage and hasattr(output, "usage_metadata"):
-                    um = output.usage_metadata
-                    if um:
-                        if isinstance(um, dict):
-                            total_input_tokens += um.get("input_tokens", 0)
-                            total_output_tokens += um.get("output_tokens", 0)
-                        elif hasattr(um, "input_tokens"):
-                            total_input_tokens += um.input_tokens or 0
-                            total_output_tokens += um.output_tokens or 0
-            
             # Capture LLM streaming - LangGraph uses on_chat_model_stream for ChatOpenAI
             # This is emitted when the LLM streams chunks inside a chain.invoke() call
             # We want to capture this from the formatter's LLM, not the planner's
@@ -202,7 +165,8 @@ async def stream_aviation_agent(
                     # Handle AIMessageChunk - has .content attribute
                     content = None
                     if hasattr(chunk, "content"):
-                        content = chunk.content
+                        # Anthropic chunks may carry a list of content blocks; keep the text only
+                        content = chunk.text if isinstance(chunk.content, list) else chunk.content
                     elif isinstance(chunk, dict):
                         content = chunk.get("content") or chunk.get("text") or chunk.get("delta", {}).get("content", "")
                     elif isinstance(chunk, str):
@@ -215,17 +179,7 @@ async def stream_aviation_agent(
                             "data": {"content": content}
                         }
 
-                    # Capture streaming token usage from usage_metadata (sent on final chunk)
-                    # This is different from non-streaming which uses response_metadata.token_usage
-                    usage_metadata = getattr(chunk, "usage_metadata", None)
-                    if usage_metadata:
-                        if isinstance(usage_metadata, dict):
-                            total_input_tokens += usage_metadata.get("input_tokens", 0)
-                            total_output_tokens += usage_metadata.get("output_tokens", 0)
-                        elif hasattr(usage_metadata, "input_tokens"):
-                            total_input_tokens += usage_metadata.input_tokens or 0
-                            total_output_tokens += usage_metadata.output_tokens or 0
-            
+
             # Also capture streaming from StrOutputParser (which streams strings)
             # This is important - StrOutputParser streams string chunks after LLM
             # Capture all chain_stream events (they'll be from formatter's StrOutputParser)
@@ -320,11 +274,7 @@ async def stream_aviation_agent(
                         "session_id": session_id,
                         "thread_id": effective_thread_id,
                         "run_id": run_id,  # For LangSmith feedback
-                        "tokens": {
-                            "input": total_input_tokens,
-                            "output": total_output_tokens,
-                            "total": total_input_tokens + total_output_tokens
-                        },
+                        "tokens": usage.to_dict(),
                         "metadata": {
                             "persona_id": persona_id,
                         }

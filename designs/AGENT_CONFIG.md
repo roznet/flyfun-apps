@@ -8,7 +8,8 @@
 |------|---------|
 | `shared/aviation_agent/config.py` | Settings and config loading |
 | `shared/aviation_agent/behavior_config.py` | Pydantic schema for JSON config |
-| `shared/aviation_agent/adapters/langgraph_runner.py` | Provider factory (`_resolve_llm()`, `_PROVIDER_REGISTRY`) |
+| `shared/aviation_agent/llm_factory.py` | Provider factory (`create_llm()`, `create_llm_from_config()`, `PROVIDER_REGISTRY`, `with_tool_structured_output()`) |
+| `shared/aviation_agent/usage.py` | Per-model token usage + cost (`LLMUsage`, `MODEL_PRICING`) |
 | `configs/aviation_agent/default.json` | Default behavior config (OpenAI) |
 | `configs/aviation_agent/anthropic.json` | Anthropic Claude config |
 | `configs/aviation_agent/gemini.json` | Google Gemini config |
@@ -156,19 +157,30 @@ JSON files in `configs/aviation_agent/`:
 **Per-component settings:**
 - `provider`: LLM provider — `"openai"`, `"anthropic"`, or `"google"` (default: `"openai"`)
 - `model`: Model name or `null` (use env var)
-- `temperature`: 0.0-2.0 (0.0 = deterministic)
+- `temperature`: 0.0-2.0 (0.0 = deterministic), or `null` for the provider default. Ignored for Anthropic (current Claude models reject sampling params)
 - `streaming`: Enable streaming (formatter only)
 - `max_retries`: Retry count for transient failures (default: 3)
 - `request_timeout`: Timeout per request in seconds (default: 60)
+- `thinking` (Anthropic only): passed as the request `thinking` param, e.g. `{"type": "between_tools"}` (Sonnet 5.5: thinking off) or `{"type": "disabled"}` (Haiku 5.5)
+- `effort` (Anthropic only): `"low"`/`"medium"`/`"high"` → `output_config.effort`
+- `max_tokens`: output cap per call (bounds the cost of one call; planner 1024, formatter 2048, router 256)
+
+Every model built by the factory also carries `LLMBudgetCallback` (spend cap + per-call cost ledger), see `AUTH_USAGE.md`.
 
 **Multi-Provider Support:**
 
-Provider resolution is handled by `_PROVIDER_REGISTRY` in `langgraph_runner.py`. Each provider maps to a LangChain class, required API key env var, and provider-specific kwargs. All providers accept `model=` and `timeout=` as common constructor params.
+Every LLM the agent uses is built by `llm_factory.create_llm_from_config()`: planner and formatter (`build_agent`), query reformulation (formatter config), rules question matching (`rules` config, else formatter) and comparison synthesis (formatter config + `comparison.synthesis_model`). No module constructs a provider class directly, so switching provider is a config change. `PROVIDER_REGISTRY` maps each provider to its LangChain class, API key env var, extra kwargs and capabilities (`supports_temperature`, `supports_thinking_effort`).
+
+The planner gets structured output through `with_tool_structured_output()`: a forced tool call on OpenAI/Google, an unforced (`tool_choice: auto`) `AviationPlan` tool call on Anthropic, because current Claude models return 400 on forced `tool_choice`. The planner prompt ends with "Respond only by calling the AviationPlan tool", and a reply without the tool call raises.
+
+LLM response text is read with `AIMessage.text` (not `.content`), since Claude may return a list of content blocks.
+
+OpenAI is still required with the Anthropic config: rules RAG embeddings (`rag.embedding_model`) are OpenAI, and reranking is Cohere.
 
 | Provider | LangChain Class | API Key | Notes |
 |----------|----------------|---------|-------|
 | `openai` | `ChatOpenAI` | `OPENAI_API_KEY` | Needs `stream_usage=True` for streaming token tracking |
-| `anthropic` | `ChatAnthropic` | `ANTHROPIC_API_KEY` | |
+| `anthropic` | `ChatAnthropic` | `ANTHROPIC_API_KEY` | No temperature; `thinking`/`effort` from config; top-level prompt caching (`cache_control`) |
 | `google` | `ChatGoogleGenerativeAI` | `GOOGLE_API_KEY` | |
 
 #### RAG
@@ -286,11 +298,17 @@ export AVIATION_AGENT_CONFIG=experiment
   "llms": {
     "planner": {
       "provider": "anthropic",
-      "model": "claude-sonnet-4-6"
+      "model": "claude-sonnet-5-5",
+      "temperature": null,
+      "thinking": {"type": "between_tools"},
+      "effort": "low"
     },
     "formatter": {
       "provider": "anthropic",
-      "model": "claude-sonnet-4-6",
+      "model": "claude-sonnet-5-5",
+      "temperature": null,
+      "thinking": {"type": "between_tools"},
+      "effort": "medium",
       "streaming": true
     }
   }

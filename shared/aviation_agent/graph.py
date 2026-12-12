@@ -287,7 +287,7 @@ def _build_agent_graph(
                 })
 
                 answer = chain_result if isinstance(chain_result, str) else str(
-                    chain_result.content if hasattr(chain_result, 'content') else chain_result
+                    chain_result.text if hasattr(chain_result, 'text') else chain_result
                 )
 
                 from .formatting import build_ui_payload
@@ -316,7 +316,7 @@ def _build_agent_graph(
             if isinstance(chain_result, str):
                 answer = chain_result.strip()
             elif hasattr(chain_result, "content"):
-                answer = str(chain_result.content).strip()
+                answer = str(getattr(chain_result, 'text', chain_result.content)).strip()
             else:
                 answer = str(chain_result).strip()
             

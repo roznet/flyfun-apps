@@ -52,6 +52,7 @@ from security_config import (
 
 # Import API routes
 from api import airports, procedures, filters, statistics, rules, aviation_agent_chat, ga_friendliness, notifications, briefing, viz
+from api.client_ip import get_client_ip  # trusted IP: X-Real-IP, never the leftmost XFF
 
 from shared.tool_context import ToolContext
 
@@ -101,18 +102,6 @@ _tool_context: Optional[ToolContext] = None
 # Simple rate limiting storage (LRU-capped)
 MAX_RATE_LIMIT_ENTRIES = 10000
 request_counts = {}
-
-
-def get_client_ip(request: Request) -> str:
-    """Extract real client IP, accounting for reverse proxy headers."""
-    x_forwarded_for = request.headers.get("X-Forwarded-For")
-    if x_forwarded_for:
-        # First IP in the chain is the original client
-        return x_forwarded_for.split(",")[0].strip()
-    x_real_ip = request.headers.get("X-Real-IP")
-    if x_real_ip:
-        return x_real_ip.strip()
-    return request.client.host if request.client else "unknown"
 
 
 def check_rate_limit(client_ip: str) -> bool:

@@ -56,7 +56,8 @@ source .env
 Key variables:
 - `WORKING_DIR` – Absolute path to the repository
 - `AIRPORTS_DB` – Path to airports.db
-- `OPENAI_API_KEY` – Required for LLM features
+- `OPENAI_API_KEY` – Required for rules RAG embeddings, and for chat with the `default` (OpenAI) config
+- `ANTHROPIC_API_KEY` – Required for chat with the `anthropic` (Claude Sonnet) config
 - `AVIATION_AGENT_CONFIG` – Config file name (see `configs/aviation_agent/`)
 
 See `env.sample` for the full list.

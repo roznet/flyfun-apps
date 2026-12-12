@@ -46,36 +46,23 @@ class QuestionMatcher:
 
         if self.llm is None:
             try:
-                from langchain_openai import ChatOpenAI
+                from .config import get_settings, get_behavior_config
+                from .llm_factory import create_llm_from_config
 
-                try:
-                    from .config import get_settings, get_behavior_config
-
-                    settings = get_settings()
-                    behavior_config = get_behavior_config(settings.agent_config_name)
-                    # Use rules model, fall back to formatter, then default
-                    rules_llm = behavior_config.llms.rules
-                    if rules_llm and rules_llm.model:
-                        model = rules_llm.model
-                        temperature = rules_llm.temperature
-                    else:
-                        model = (
-                            behavior_config.llms.formatter.model
-                            or behavior_config.llms.planner.model
-                            or "gpt-4o-mini"
-                        )
-                        temperature = behavior_config.llms.formatter.temperature
-                except Exception:
-                    model = "gpt-4o-mini"
-                    temperature = 0.0
-
-                self.llm = ChatOpenAI(model=model, temperature=temperature)
-                logger.debug(f"Initialized question matcher LLM: {model}")
-            except ImportError:
-                logger.warning(
-                    "Question matching requires langchain-openai. "
-                    "Proceeding without LLM matching."
+                settings = get_settings()
+                behavior_config = get_behavior_config(settings.agent_config_name)
+                # Use rules LLM config, fall back to formatter
+                rules_llm = behavior_config.llms.rules
+                llm_config = rules_llm if rules_llm and rules_llm.model else behavior_config.llms.formatter
+                self.llm = create_llm_from_config(
+                    llm_config,
+                    role="rules",
+                    streaming=False,
+                    config_name=settings.agent_config_name,
                 )
+                logger.debug(f"Initialized question matcher LLM: {llm_config.provider}/{llm_config.model}")
+            except Exception as e:
+                logger.warning(f"Question matching LLM unavailable ({e}). Proceeding without LLM matching.")
                 self.llm = None
 
         if self.prompt_text is None:
@@ -174,7 +161,7 @@ class QuestionMatcher:
                 HumanMessage(content=user_message),
             ]
             response = self.llm.invoke(messages)
-            content = response.content.strip()
+            content = response.text.strip()
 
             # Parse JSON array of integers from response, map back to question_ids
             matched_nums = self._parse_response(content, valid_nums)
