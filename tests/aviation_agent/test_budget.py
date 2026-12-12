@@ -211,3 +211,90 @@ def test_build_agent_builds_planner_and_formatter_from_config(monkeypatch):
     assert built["planner"].max_tokens == 1024
     assert built["formatter"].max_tokens == 2048
     assert built["formatter"].thinking == {"type": "between_tools"}
+
+
+def _wait_for_cost_threads():
+    import threading
+
+    for t in threading.enumerate():
+        if t.name == "llm-cost-aborted":
+            t.join(timeout=5)
+
+
+class TestAbortedCalls:
+    """A scanner aborting streams early must not get its tokens for free."""
+
+    def test_on_llm_error_records_partial_usage_with_estimated_output(self, ledger):
+        from langchain_core.outputs import ChatGeneration, LLMResult
+
+        partial = AIMessage(
+            content="x" * 300,  # streamed before the abort: ~100 output tokens
+            response_metadata={"model_name": "claude-sonnet-5-5"},
+            usage_metadata={"input_tokens": 1_000, "output_tokens": 1, "total_tokens": 1_001},
+        )
+        cb = LLMBudgetCallback("formatter", BudgetLimits(daily_usd=1.0, monthly_usd=None))
+        cb.on_llm_error(RuntimeError("client gone"), response=LLMResult(generations=[[ChatGeneration(message=partial)]]))
+        _wait_for_cost_threads()
+
+        db = ledger()
+        row = db.query(CostLedgerRow).one()
+        assert row.cost == pytest.approx((1_000 * 2.0 + 100 * 10.0) / 1e6)
+        assert json.loads(row.metadata_json)["aborted"] is True
+        db.close()
+
+    def test_error_before_any_output_records_nothing(self, ledger):
+        from langchain_core.outputs import LLMResult
+
+        cb = LLMBudgetCallback("planner", BudgetLimits(daily_usd=1.0, monthly_usd=None))
+        cb.on_llm_error(RuntimeError("400"), response=LLMResult(generations=[]))
+        _wait_for_cost_threads()
+        db = ledger()
+        assert db.query(CostLedgerRow).count() == 0
+        db.close()
+
+    def test_cancelled_stream_is_costed(self, ledger):
+        """Real cancellation (client disconnect) of a streaming call mid-generation."""
+        from langchain_core.language_models import BaseChatModel
+        from langchain_core.messages import AIMessageChunk
+        from langchain_core.outputs import ChatGenerationChunk
+
+        class HangingStream(BaseChatModel):
+            @property
+            def _llm_type(self):
+                return "hanging"
+
+            def _generate(self, *a, **k):
+                raise NotImplementedError
+
+            async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
+                yield ChatGenerationChunk(message=AIMessageChunk(
+                    content="y" * 90,
+                    response_metadata={"model_name": "claude-sonnet-5-5"},
+                    usage_metadata={"input_tokens": 2_000, "output_tokens": 1, "total_tokens": 2_001},
+                ))
+                await asyncio.sleep(3600)  # the model keeps going; the client leaves
+
+        llm = HangingStream(callbacks=[LLMBudgetCallback("formatter", BudgetLimits(daily_usd=1.0, monthly_usd=None))])
+
+        async def run():
+            token = set_cost_attribution("u7", reference_id="t-cancel")
+            try:
+                async def consume():
+                    async for _ in llm.astream([HumanMessage(content="hi")]):
+                        pass
+
+                task = asyncio.create_task(consume())
+                await asyncio.sleep(0.05)
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            finally:
+                reset_cost_attribution(token)
+
+        asyncio.run(run())
+        _wait_for_cost_threads()
+        db = ledger()
+        row = db.query(CostLedgerRow).one()
+        assert (row.user_id, row.reference_id) == ("u7", "t-cancel")
+        assert row.cost == pytest.approx((2_000 * 2.0 + 30 * 10.0) / 1e6)
+        db.close()

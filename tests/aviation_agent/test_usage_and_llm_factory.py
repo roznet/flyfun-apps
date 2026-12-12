@@ -49,12 +49,18 @@ class TestPricing:
         assert usage.models == "claude-sonnet-5-5,claude-haiku-5-5"
         assert d["cost_usd"] == pytest.approx((5_000 * 2 + 500 * 10 + 1_000 * 0.1 + 50 * 0.5) / 1e6)
 
-    def test_unknown_model_counts_tokens_but_no_cost(self):
+    def test_unknown_model_fails_closed_at_fallback_rate(self):
+        """A cap must not let an unpriced model (or a missing model name) through for free."""
+        from shared.aviation_agent.usage import FALLBACK_PRICE, MODEL_PRICING
+
+        assert FALLBACK_PRICE.output == max(p.output for p in MODEL_PRICING.values())
         usage = LLMUsage()
         usage.record_message(_ai("mystery-model", 1_000, 100))
-        assert usage.input_tokens == 1_000
-        assert usage.cost_usd == 0.0
-        assert usage.to_dict()["by_model"]["mystery-model"]["cost_usd"] is None
+        usage.record_message(AIMessage(content="x", usage_metadata={"input_tokens": 10, "output_tokens": 1, "total_tokens": 11}))
+        assert usage.unpriced_models == ["mystery-model", "unknown"]
+        expected = (1_010 * FALLBACK_PRICE.input + 101 * FALLBACK_PRICE.output) / 1e6
+        assert usage.cost_usd == pytest.approx(expected)
+        assert usage.to_dict()["by_model"]["mystery-model"]["priced"] is False
 
     def test_messages_without_usage_are_ignored(self):
         usage = LLMUsage()

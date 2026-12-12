@@ -9,6 +9,7 @@ import uuid
 from pathlib import Path
 from typing import List, Optional
 
+import anyio
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
@@ -172,7 +173,8 @@ async def aviation_agent_chat_stream(
     async def _release_reservation() -> None:
         """The chat never ran: hand its quota back."""
         try:
-            await run_in_threadpool(_with_db, release_chat, reservation)
+            with anyio.CancelScope(shield=True):
+                await run_in_threadpool(_with_db, release_chat, reservation)
         except Exception as e:
             logger.error(f"Failed to release chat reservation: {e}")
 
@@ -272,8 +274,11 @@ async def aviation_agent_chat_stream(
                     )
                     db.commit()
 
+                # Shielded: on client disconnect this finally runs inside a
+                # cancelled scope, where an unshielded await is cut short.
                 try:
-                    await run_in_threadpool(_with_db, _finalize)
+                    with anyio.CancelScope(shield=True):
+                        await run_in_threadpool(_with_db, _finalize)
                 except Exception as e:
                     logger.error(f"Failed to log chat usage: {e}")
 

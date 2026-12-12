@@ -40,6 +40,12 @@ MODEL_PRICING: Dict[str, ModelPrice] = {
 }
 
 
+# Models missing from MODEL_PRICING (or responses without a model name) are
+# priced at the most expensive known rate, never at $0: the spend cap must fail
+# closed, not let unpriced calls through for free.
+FALLBACK_PRICE = max(MODEL_PRICING.values(), key=lambda p: (p.output, p.input))
+
+
 def price_for(model: Optional[str]) -> Optional[ModelPrice]:
     if not model:
         return None
@@ -55,10 +61,8 @@ class ModelUsage:
     cache_write_tokens: int = 0
     calls: int = 0
 
-    def cost_usd(self, model: str) -> Optional[float]:
-        price = price_for(model)
-        if price is None:
-            return None
+    def cost_usd(self, model: str) -> float:
+        price = price_for(model) or FALLBACK_PRICE
         # Clamp so a reporting change can never make uncached input negative.
         cached = min(self.cache_read_tokens + self.cache_write_tokens, self.input_tokens)
         uncached = self.input_tokens - cached
@@ -124,15 +128,14 @@ class LLMUsage:
 
     @property
     def cost_usd(self) -> float:
-        """Estimated cost; models missing from MODEL_PRICING count as 0 (and are logged)."""
-        total = 0.0
-        for model, m in self.by_model.items():
-            cost = m.cost_usd(model)
-            if cost is None:
-                logger.warning(f"No price for model '{model}'; its {m.input_tokens}+{m.output_tokens} tokens are not costed")
-                continue
-            total += cost
-        return total
+        """Estimated cost; models missing from MODEL_PRICING are priced at FALLBACK_PRICE (and logged)."""
+        for model in self.unpriced_models:
+            logger.warning(f"No price for model '{model}'; costed at the fallback (most expensive) rate")
+        return sum(m.cost_usd(model) for model, m in self.by_model.items())
+
+    @property
+    def unpriced_models(self) -> list:
+        return [model for model in self.by_model if price_for(model) is None]
 
     @property
     def models(self) -> str:
@@ -155,7 +158,8 @@ class LLMUsage:
                     "output": m.output_tokens,
                     "cache_read": m.cache_read_tokens,
                     "cache_write": m.cache_write_tokens,
-                    "cost_usd": None if (c := m.cost_usd(model)) is None else round(c, 6),
+                    "cost_usd": round(m.cost_usd(model), 6),
+                    "priced": price_for(model) is not None,
                 }
                 for model, m in self.by_model.items()
             },

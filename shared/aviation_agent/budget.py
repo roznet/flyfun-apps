@@ -10,8 +10,16 @@ in every process that shares the database.
   recorded spend is at or over the limit. Fails closed: if spend cannot be read,
   the call is refused.
 - After each call: its cost is written to the shared `cost_ledger`
-  (service `flyfun-maps`, action `llm:<role>`) immediately, so concurrent or
-  aborted requests are still counted.
+  (service `flyfun-maps`, action `llm:<role>`) immediately, so concurrent
+  requests are counted as they go.
+- Failed or aborted calls (error, client disconnect, cancelled stream) are
+  recorded too, from the partial response LangChain passes to `on_llm_error`:
+  reported input tokens, and output estimated from the text streamed so far
+  (Anthropic only reports output tokens at the end of a stream). Output
+  generated after the abort but never streamed is not seen; `max_tokens`
+  bounds it.
+- Models without a price are costed at the most expensive known rate
+  (usage.FALLBACK_PRICE), so an unpriced model can't bypass the cap.
 
 Overshoot past a limit is bounded by (calls in flight) x (max cost of one call),
 which `max_tokens` and the chat concurrency limit keep small.
@@ -27,6 +35,7 @@ import contextvars
 import json
 import logging
 import os
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
@@ -144,13 +153,15 @@ def check_budget(limits: Optional[BudgetLimits] = None) -> None:
         raise LLMBudgetExceeded("LLM budget check unavailable") from exc
 
 
-def record_llm_cost(role: str, usage: LLMUsage) -> None:
+def record_llm_cost(
+    role: str, usage: LLMUsage, attribution: Optional[Dict[str, Any]] = None, *, aborted: bool = False
+) -> None:
     """Write the cost of one LLM call to the shared cost ledger."""
     if not usage.by_model:
         return
     from flyfun_common.costs import record_cost
 
-    attribution = _attribution.get() or {"user_id": UNATTRIBUTED_USER}
+    attribution = attribution or _attribution.get() or {"user_id": UNATTRIBUTED_USER}
     d = usage.to_dict()
     metadata = {
         "role": role,
@@ -162,6 +173,8 @@ def record_llm_cost(role: str, usage: LLMUsage) -> None:
     }
     if attribution.get("anon_id"):
         metadata["anon_id"] = attribution["anon_id"]
+    if aborted:
+        metadata["aborted"] = True
     db = _session()
     try:
         record_cost(
@@ -207,8 +220,44 @@ class LLMBudgetCallback(BaseCallbackHandler):
     def on_llm_end(self, response: Any, **kwargs: Any) -> None:
         if not self.limits.enabled:
             return
-        usage = LLMUsage()
-        for generations in getattr(response, "generations", None) or []:
-            for gen in generations:
-                usage.record_message(getattr(gen, "message", None))
-        record_llm_cost(self.role, usage)
+        record_llm_cost(self.role, _usage_from_response(response))
+
+    def on_llm_error(self, error: BaseException, **kwargs: Any) -> None:
+        """Cost what a failed/aborted call already used (partial response from LangChain)."""
+        if not self.limits.enabled:
+            return
+        usage = _usage_from_response(kwargs.get("response"), estimate_output=True)
+        if not usage.by_model:
+            return  # nothing was generated (e.g. refused before the request): nothing billed
+        # The handler may run inside a task being cancelled (client disconnect),
+        # where any await can be cut short: write from a thread, attribution captured now.
+        threading.Thread(
+            target=record_llm_cost,
+            args=(self.role, usage, _attribution.get()),
+            kwargs={"aborted": True},
+            name="llm-cost-aborted",
+            daemon=True,
+        ).start()
+
+
+def _usage_from_response(response: Any, *, estimate_output: bool = False) -> LLMUsage:
+    usage = LLMUsage()
+    for generations in getattr(response, "generations", None) or []:
+        for gen in generations:
+            message = getattr(gen, "message", None)
+            if estimate_output and message is not None and getattr(message, "usage_metadata", None):
+                message = _with_estimated_output(message)
+            usage.record_message(message)
+    return usage
+
+
+def _with_estimated_output(message: Any) -> Any:
+    """Partial streams carry input tokens but not (all) output tokens: estimate
+    output from the streamed text (~3 chars/token, on the high side)."""
+    text = getattr(message, "text", "") or ""
+    estimated = -(-len(text) // 3)
+    um = dict(message.usage_metadata)
+    if estimated > (um.get("output_tokens") or 0):
+        um["output_tokens"] = estimated
+        return message.model_copy(update={"usage_metadata": um})
+    return message
