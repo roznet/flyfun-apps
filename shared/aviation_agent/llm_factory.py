@@ -177,9 +177,28 @@ def with_tool_structured_output(llm: Any, schema: Type[BaseModel]) -> Runnable:
 
     parser = PydanticToolsParser(tools=[schema], first_tool_only=True)
 
-    def _require(result: Any) -> Any:
-        if result is None:
+    def _parse(message: Any) -> Any:
+        result = parser.invoke(message)
+        if result is not None:
+            return result
+        # Unforced, the model occasionally writes the plan as JSON text instead
+        # of calling the tool (it imitates JSON few-shot examples). Accept it
+        # when it validates against the same schema; otherwise fail loudly.
+        plan = _schema_from_text(getattr(message, "text", "") or "", schema)
+        if plan is None:
             raise ValueError(f"Model did not call the {schema.__name__} tool")
-        return result
+        logger.info(f"{schema.__name__} parsed from text (no tool call)")
+        return plan
 
-    return llm.bind_tools([schema], tool_choice="auto") | parser | RunnableLambda(_require)
+    return llm.bind_tools([schema], tool_choice="auto") | RunnableLambda(_parse)
+
+
+def _schema_from_text(text: str, schema: Type[BaseModel]) -> Optional[BaseModel]:
+    """The outermost JSON object in `text` (code fences allowed), validated as `schema`."""
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end <= start:
+        return None
+    try:
+        return schema.model_validate_json(text[start : end + 1])
+    except ValueError:
+        return None
