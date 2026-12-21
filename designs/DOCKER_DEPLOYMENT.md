@@ -180,9 +180,9 @@ curl http://localhost:8000/health
 The `euro_aip` package is installed from GitHub into the **base image** (`Dockerfile.base`). Docker caches this layer, so pushing a new version of rzflight to GitHub is **not** automatically picked up — you must force a rebuild of the base image.
 
 ```bash
-# 1. Rebuild the base image (--no-cache forces re-fetching euro_aip from GitHub).
-#    Run it on its own and stop if it fails.
-docker compose build --no-cache base
+# 1. Rebuild the base image (--no-cache forces re-fetching euro_aip from GitHub, --pull the newest
+#    python:3.13-slim and its OS security fixes). Run it on its own and stop if it fails.
+docker compose build --pull --no-cache base
 
 # 2. Verify the base was really rebuilt from this checkout and satisfies every
 #    requirement (incl. the flyfun-common version the startup guard enforces).
