@@ -506,7 +506,7 @@ async def list_sources():
 
 
 @router.get("/notams", response_model=BriefingResponse)
-async def fetch_route_notams(
+def fetch_route_notams(
     departure: str = Query(..., description="Departure airport ICAO code"),
     destination: str = Query(..., description="Destination airport ICAO code"),
     waypoints: Optional[str] = Query(None, description="Comma-separated intermediate waypoint ICAOs"),
