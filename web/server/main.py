@@ -50,6 +50,8 @@ from security_config import (
     FORCE_HTTPS, SECURITY_HEADERS, LOG_LEVEL, LOG_FORMAT
 )
 
+from config_helpers import api_docs_kwargs
+
 # Import API routes
 from api import airports, procedures, filters, statistics, rules, aviation_agent_chat, ga_friendliness, notifications, briefing, viz
 from api.client_ip import get_client_ip  # trusted IP: X-Real-IP, never the leftmost XFF
@@ -245,7 +247,8 @@ app = FastAPI(
     title="Euro AIP Airport Explorer",
     description="Interactive web application for exploring European airport data",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    **api_docs_kwargs(),
 )
 
 # Add security headers middleware
