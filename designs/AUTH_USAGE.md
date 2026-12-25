@@ -206,7 +206,7 @@ Created automatically by `init_shared_db()` in dev mode (because `ChatUsageRow` 
 | `GOOGLE_CLIENT_ID` | Production | Google OAuth |
 | `GOOGLE_CLIENT_SECRET` | Production | Google OAuth |
 | `DATABASE_URL` | Production | Shared MySQL (same DB as flyfun-weather) |
-| `ENVIRONMENT` | No | `development` (default) or `production` |
+| `ENVIRONMENT` | Yes | `production`, or `development` for a local setup without login. `docker compose` refuses to start without it |
 
 ### Dev Mode
 

@@ -31,7 +31,7 @@ import logging
 from datetime import datetime
 import time
 
-from flyfun_common.auth import create_auth_router, get_jwt_secret, is_dev_mode
+from flyfun_common.auth import create_auth_router, is_dev_mode, session_middleware_secret
 from flyfun_common.db import init_shared_db, ensure_dev_user, get_engine, SessionLocal
 from flyfun_common.db import current_user_id, get_db, UserRow
 try:
@@ -310,7 +310,7 @@ app.add_middleware(
 )
 
 # SessionMiddleware is required for OAuth state to survive the Google redirect roundtrip
-app.add_middleware(SessionMiddleware, secret_key=get_jwt_secret())
+app.add_middleware(SessionMiddleware, secret_key=session_middleware_secret())
 
 # Add exception handler for validation errors to log details
 @app.exception_handler(RequestValidationError)
