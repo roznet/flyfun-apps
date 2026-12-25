@@ -614,12 +614,12 @@ class NotificationService:
             
             # Get counts by notification type
             cursor = conn.execute("""
-                SELECT notification_type, COUNT(*) as count
+                SELECT COALESCE(notification_type, 'unknown') AS ntype, COUNT(*) as count
                 FROM ga_notification_requirements
-                GROUP BY notification_type
+                GROUP BY ntype
                 ORDER BY count DESC
             """)
-            by_type = {row["notification_type"]: row["count"] for row in cursor}
+            by_type = {row["ntype"]: row["count"] for row in cursor}
             
             # Get total and average confidence
             cursor = conn.execute("""
@@ -643,7 +643,7 @@ class NotificationService:
             ]
             
             for ntype, count in by_type.items():
-                pretty_lines.append(f"- {ntype or 'unknown'}: {count}")
+                pretty_lines.append(f"- {ntype}: {count}")
             
             return {
                 "found": True,
