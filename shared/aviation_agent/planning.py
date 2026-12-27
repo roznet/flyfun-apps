@@ -9,6 +9,7 @@ from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel, Field
 
+from .llm_factory import with_tool_structured_output
 from .tools import AviationTool, render_tool_catalog
 
 
@@ -114,14 +115,16 @@ def build_planner_runnable(
     # This is especially important for multi-turn conversations where PydanticOutputParser can fail
     if hasattr(llm, 'with_structured_output'):
         try:
-            # Use function_calling method to avoid OpenAI's strict json_schema validation
-            with_structured_output = getattr(llm, 'with_structured_output')
-            structured_llm = with_structured_output(AviationPlan, method="function_calling")
-            
+            # Tool-call based structured output (avoids OpenAI's strict json_schema
+            # validation; on Claude, where forced tool_choice is rejected, the
+            # tool is bound unforced and the prompt asks for the call).
+            structured_llm = with_tool_structured_output(llm, AviationPlan)
+
             final_instruction = (
                 "Analyze the conversation above and select one tool from the manifest. "
                 "Do not invent tools. You MUST populate the 'arguments' field with ALL required arguments for the selected tool. "
-                "Extract any filters the user mentioned into arguments.filters."
+                "Extract any filters the user mentioned into arguments.filters. "
+                "Respond only by calling the AviationPlan tool."
             )
             prompt_messages = _build_planner_prompt_messages(
                 system_prompt, example_messages, final_instruction

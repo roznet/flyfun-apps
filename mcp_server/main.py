@@ -41,6 +41,8 @@ from shared.airport_tools import (
     query_aip_fields as shared_query_aip_fields,
     search_airports as shared_search_airports,
 )
+from shared.airport_tools import filters_description
+from shared.filtering import FilterRegistry
 from shared.tool_context import ToolContext
 from shared.viz_url import build_compact_payload
 
@@ -60,9 +62,12 @@ VIZ_API_URL = os.getenv("VIZ_API_URL", "http://localhost:8000/api/viz")
 def _attach_viz_url(tool_name: str, result: Dict[str, Any]) -> Dict[str, Any]:
     """Post visualization payload to the web server and attach a short link.
 
-    If the web server is unreachable the result is returned without a link.
+    The ``visualization`` block is only for the map: it is removed from the
+    result returned to the MCP client (it repeats every airport). If the web
+    server is unreachable the result is returned without a link.
     """
     payload = build_compact_payload(tool_name, result)
+    result.pop("visualization", None)
     if payload is None:
         return result
 
@@ -145,15 +150,14 @@ _MAP_LINK_NOTE = (
     "present it to the user so they can explore the results visually."
 )
 
-_FILTERS_DESC = (
-    "Optional filter dict. Keys: "
-    "country (ISO-2 code, e.g. 'FR'), "
-    "has_avgas (bool), has_jet_a (bool), "
-    "has_hard_runway (bool), has_procedures (bool — IFR capable), "
-    "point_of_entry (bool — customs/border crossing), "
-    "min_runway_length_ft (int), max_runway_length_ft (int), "
-    "restaurant (bool), hotel (bool)"
+_FILTERS_DESC = filters_description(FilterRegistry)
+
+_INCLUDE_FIELDS_DESC = (
+    "AIP fields to return with each airport, by name or ID (e.g. ['302'] for customs, "
+    "['Restaurants', 'Fuelling']). Answers 'what does the AIP say about X for these "
+    "airports' in the same call. Use list_aip_fields for names."
 )
+
 
 # ---- Tools -------------------------------------------------------------------
 
@@ -187,10 +191,13 @@ def search_airports(
         description="Include large commercial airports (excluded by default for GA)")] = False,
     filters: Annotated[Optional[Dict[str, Any]], Field(
         description=_FILTERS_DESC)] = None,
+    include_fields: Annotated[Optional[List[str]], Field(
+        description=_INCLUDE_FIELDS_DESC)] = None,
 ) -> Dict[str, Any]:
     result = shared_search_airports(
         _require_tool_context(), query, max_results, filters,
         include_large_airports=include_large_airports,
+        include_fields=include_fields,
     )
     return _attach_viz_url("search_airports", result)
 
@@ -200,7 +207,9 @@ def search_airports(
     description=(
         "Find airports near a geographic point — an ICAO code, city, landmark, "
         "or lat/lon coordinates. Returns airports within the search radius sorted "
-        "by suitability, with distance and notification requirements."
+        "by suitability, with distance and notification requirements. "
+        "Use `filters` for criteria (customs, IFR, fuel, restaurant, hotel...) and "
+        "`include_fields` to get AIP text (e.g. customs) for each airport."
         + _MAP_LINK_NOTE
     ),
 )
@@ -217,6 +226,8 @@ def find_airports_near_location(
         description="Only return airports requiring at most this many hours customs notice (e.g. 24)")] = None,
     filters: Annotated[Optional[Dict[str, Any]], Field(
         description=_FILTERS_DESC)] = None,
+    include_fields: Annotated[Optional[List[str]], Field(
+        description=_INCLUDE_FIELDS_DESC)] = None,
 ) -> Dict[str, Any]:
     result = shared_find_airports_near_location(
         _require_tool_context(),
@@ -226,6 +237,7 @@ def find_airports_near_location(
         filters=filters,
         include_large_airports=include_large_airports,
         max_hours_notice=max_hours_notice,
+        include_fields=include_fields,
     )
     return _attach_viz_url("find_airports_near_location", result)
 
@@ -236,7 +248,8 @@ def find_airports_near_location(
         "Find airports along a route between two or more locations. "
         "Supports multi-leg routes via intermediate waypoints, time-based filtering "
         "(e.g. fuel stops within 3h flight), and airport filters. "
-        "Useful for fuel stops, alternates, and customs/border crossing airports."
+        "Useful for fuel stops, alternates, and customs/border crossing airports. "
+        "Use `filters` for criteria and `include_fields` to get AIP text for each airport."
         + _MAP_LINK_NOTE
     ),
 )
@@ -263,6 +276,8 @@ def find_airports_near_route(
         description="Aircraft type for speed lookup (e.g. 'C172', 'SR22', 'PA28')")] = None,
     filters: Annotated[Optional[Dict[str, Any]], Field(
         description=_FILTERS_DESC)] = None,
+    include_fields: Annotated[Optional[List[str]], Field(
+        description=_INCLUDE_FIELDS_DESC)] = None,
 ) -> Dict[str, Any]:
     result = shared_find_airports_near_route(
         _require_tool_context(),
@@ -277,6 +292,7 @@ def find_airports_near_route(
         max_leg_time_hours=max_leg_time_hours,
         cruise_speed_kts=cruise_speed_kts,
         aircraft_type=aircraft_type,
+        include_fields=include_fields,
     )
     return _attach_viz_url("find_airports_near_route", result)
 
@@ -358,7 +374,9 @@ def list_aip_fields() -> Dict[str, Any]:
     name="query_aip_fields",
     description=(
         "Get the value of a specific AIP field (customs, hotels, restaurants, ATS, fuel, maintenance, etc.) "
-        "across airports filtered by country or ICAO codes. "
+        "across airports filtered by country, ICAO prefix or ICAO codes, optionally only where "
+        "the text contains something (e.g. 'H24'). "
+        "For airports near a place or a route, use include_fields on those tools instead. "
         "Use for 'customs info in France', 'ATS hours', 'fuel types at LFPG', 'what changed recently'. "
         "Supports change history via changed_since parameter. "
         "Common fields: Customs and immigration (302), Hotels (501), Restaurants (502), "
@@ -376,6 +394,10 @@ def query_aip_fields(
         description="ISO date (YYYY-MM-DD). Returns only airports where field changed after this date")] = None,
     max_results: Annotated[int, Field(
         description="Maximum airports to return")] = 20,
+    icao_prefix: Annotated[Optional[str], Field(
+        description="ICAO code prefix to scope airports (e.g. 'LF', 'EGT')")] = None,
+    contains: Annotated[Optional[str], Field(
+        description="Only airports whose field text contains this, case-insensitive (e.g. 'H24', 'PPR')")] = None,
 ) -> Dict[str, Any]:
     return shared_query_aip_fields(
         _require_tool_context(),
@@ -384,6 +406,8 @@ def query_aip_fields(
         icao_codes=icao_codes,
         changed_since=changed_since,
         max_results=max_results,
+        icao_prefix=icao_prefix,
+        contains=contains,
     )
 
 

@@ -93,8 +93,12 @@ build fine on it, and then crash-loop on the flyfun-common startup guard.
 4. **Base image** (only if the scope needs a base rebuild, or the base is
    missing). Build it as its own step and stop if it fails:
    ```
-   ssh <user>@<server> 'set -euo pipefail; cd flyfun-apps && docker compose build --no-cache base'
+   ssh <user>@<server> 'set -euo pipefail; cd flyfun-apps && docker compose build --pull --no-cache base'
    ```
+   `--pull` fetches the newest `python:3.13-slim` (Debian security fixes). Only the base takes it: web-server and
+   mcp-server build `FROM flyfun-base:latest`, a local image `--pull` cannot fetch. So the services only get OS
+   fixes through a base rebuild: do one, even for a code-only deploy, when the security audit lists
+   `flyfun-web-server`/`flyfun-mcp-server` as `rebuild`.
    Then verify the new base **before** building any service:
    ```
    ssh <user>@<server> 'set -euo pipefail; cd flyfun-apps && ./verify-base-image.sh'

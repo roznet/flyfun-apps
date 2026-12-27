@@ -7,19 +7,22 @@
       "provider": "google",
       "model": "gemini-2.0-flash",
       "temperature": 0.0,
-      "streaming": false
+      "streaming": false,
+      "max_tokens": 1024
     },
     "formatter": {
       "provider": "google",
       "model": "gemini-2.0-flash",
       "temperature": 0.0,
-      "streaming": true
+      "streaming": true,
+      "max_tokens": 2048
     },
     "router": {
       "provider": "google",
       "model": "gemini-2.0-flash",
       "temperature": 0.0,
-      "streaming": false
+      "streaming": false,
+      "max_tokens": 256
     },
     "rules": null
   },

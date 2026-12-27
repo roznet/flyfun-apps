@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -13,10 +13,18 @@ logger = logging.getLogger(__name__)
 class LLMConfig(BaseModel):
     provider: str = "openai"  # "openai", "anthropic", "google"
     model: Optional[str] = None
-    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    # None = provider default. Ignored for Anthropic (current Claude models reject it).
+    temperature: Optional[float] = Field(default=0.0, ge=0.0, le=2.0)
     streaming: bool = False
     max_retries: int = Field(default=3, ge=0, le=10)
     request_timeout: int = Field(default=60, ge=5, le=300)  # seconds
+    # Anthropic only: passed through as the request's `thinking` param,
+    # e.g. {"type": "between_tools"} (Sonnet 5.5) or {"type": "disabled"} (Haiku 5.5).
+    thinking: Optional[Dict[str, Any]] = None
+    # Anthropic only: output_config.effort.
+    effort: Optional[Literal["low", "medium", "high"]] = None
+    # Cap on output tokens per call (bounds the cost of one call). None = provider default.
+    max_tokens: Optional[int] = Field(default=None, ge=1, le=64000)
 
 
 class LLMsConfig(BaseModel):

@@ -316,7 +316,7 @@ class RulesComparisonService:
                 "rules_context": rules_context,
             })
 
-            return result.content if hasattr(result, "content") else str(result)
+            return result.text if hasattr(result, "text") else str(result)
 
         except Exception as e:
             logger.error(f"Synthesis failed: {e}")
@@ -344,7 +344,7 @@ class RulesComparisonService:
                 "mean_distance": outlier_result.mean_distance,
             })
 
-            return result.content if hasattr(result, "content") else str(result)
+            return result.text if hasattr(result, "text") else str(result)
 
         except Exception as e:
             logger.error(f"Outlier synthesis failed: {e}")
@@ -387,31 +387,20 @@ def create_comparison_service(
 
         # Create LLM if not provided
         if llm is None:
-            from langchain_openai import ChatOpenAI
+            from .config import get_settings, get_behavior_config
+            from .llm_factory import create_llm_from_config
 
-            # Try to get model from behavior_config, fallback to config, then default
-            try:
-                from .config import get_settings, get_behavior_config
-                settings = get_settings()
-                behavior_config = get_behavior_config(settings.agent_config_name)
-                # Use comparison synthesis model if set, otherwise formatter model
-                model = (
-                    (config.synthesis_model if config and config.synthesis_model else None) or
-                    behavior_config.llms.formatter.model or
-                    "gpt-4o"  # Default if no config
-                )
-                temperature = (
-                    config.synthesis_temperature if config else
-                    behavior_config.llms.formatter.temperature
-                )
-            except Exception:
-                # Fallback to default (config loading failed)
-                model = (
-                    (config.synthesis_model if config and config.synthesis_model else None) or
-                    "gpt-4o"
-                )
-                temperature = config.synthesis_temperature if config else 0.0
-            llm = ChatOpenAI(model=model, temperature=temperature)
+            settings = get_settings()
+            behavior_config = get_behavior_config(settings.agent_config_name)
+            # Comparison synthesis model if set (same provider as formatter), else formatter model
+            llm = create_llm_from_config(
+                behavior_config.llms.formatter,
+                role="comparison_synthesis",
+                model=config.synthesis_model if config and config.synthesis_model else None,
+                temperature=config.synthesis_temperature if config else None,
+                streaming=False,
+                config_name=settings.agent_config_name,
+            )
 
         return RulesComparisonService(
             answer_comparer=answer_comparer,

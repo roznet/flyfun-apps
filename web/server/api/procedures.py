@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 
 from fastapi import APIRouter, Query, HTTPException, Request, Path
-from typing import List, Optional, Dict, Any
+from typing import Callable, List, Optional, Dict, Any
 import logging
 
+from euro_aip.models.airport import Airport
 from euro_aip.models.euro_aip_model import EuroAipModel
+from euro_aip.models.procedure import Procedure
 from .models import ProcedureSummary
 
 logger = logging.getLogger(__name__)
@@ -20,6 +22,21 @@ def set_model(m: EuroAipModel):
     model = m
 
 # API models are now imported from ../models
+
+
+def _airports_by_procedure() -> Dict[int, Airport]:
+    """Map id(procedure) to its airport: a Procedure doesn't know its own airport.
+
+    Keyed by id() because Procedure is an unhashable dataclass, and equal
+    procedures can exist at two airports.
+    """
+    return {id(proc): airport for airport in model.airports for proc in airport.procedures}
+
+
+def _is_at(airports: Dict[int, Airport], icao: str) -> Callable[[Procedure], bool]:
+    """Filter for the procedures of one airport."""
+    icao = icao.upper()
+    return lambda proc: airports[id(proc)].ident == icao
 
 @router.get("/", response_model=List[ProcedureSummary])
 async def get_procedures(
@@ -39,6 +56,7 @@ async def get_procedures(
 
     # Start with all procedures using modern query API
     proc_collection = model.procedures
+    airports = _airports_by_procedure()
 
     # Apply filters using chainable methods
     if procedure_type:
@@ -70,19 +88,13 @@ async def get_procedures(
 
     if airport:
         # Filter procedures for a specific airport
-        proc_collection = proc_collection.filter(
-            lambda p: p.airport_ident == airport.upper()
-        )
+        proc_collection = proc_collection.filter(_is_at(airports, airport))
 
     # Apply pagination and convert to response format
     procedures = proc_collection.skip(offset).take(limit).all()
 
-    # Find airport for each procedure to build response
-    # Build a quick airport lookup map
-    airport_map = {a.ident: a for a in model.airports}
-
     return [
-        ProcedureSummary.from_procedure(proc, airport_map.get(proc.airport_ident))
+        ProcedureSummary.from_procedure(proc, airports[id(proc)])
         for proc in procedures
     ]
 
@@ -100,6 +112,7 @@ async def get_approaches(
 
     # Use modern query API - start with all approaches
     proc_collection = model.procedures.approaches()
+    airports = _airports_by_procedure()
 
     # Apply filters
     if approach_type:
@@ -109,15 +122,10 @@ async def get_approaches(
         proc_collection = proc_collection.by_runway(runway)
 
     if airport:
-        proc_collection = proc_collection.filter(
-            lambda p: p.airport_ident == airport.upper()
-        )
+        proc_collection = proc_collection.filter(_is_at(airports, airport))
 
     # Get results with limit
     procedures = proc_collection.take(limit).all()
-
-    # Build airport lookup map
-    airport_map = {a.ident: a for a in model.airports}
 
     # Convert to response format
     return [
@@ -127,8 +135,8 @@ async def get_approaches(
             "runway_ident": proc.runway_ident,
             "authority": proc.authority,
             "source": proc.source,
-            "airport_ident": proc.airport_ident,
-            "airport_name": airport_map.get(proc.airport_ident).name if airport_map.get(proc.airport_ident) else None,
+            "airport_ident": airports[id(proc)].ident,
+            "airport_name": airports[id(proc)].name,
             "precision": proc.get_approach_precision()
         }
         for proc in procedures
@@ -147,21 +155,17 @@ async def get_departures(
 
     # Use modern query API - start with all departures
     proc_collection = model.procedures.departures()
+    airports = _airports_by_procedure()
 
     # Apply filters
     if runway:
         proc_collection = proc_collection.by_runway(runway)
 
     if airport:
-        proc_collection = proc_collection.filter(
-            lambda p: p.airport_ident == airport.upper()
-        )
+        proc_collection = proc_collection.filter(_is_at(airports, airport))
 
     # Get results with limit
     procedures = proc_collection.take(limit).all()
-
-    # Build airport lookup map
-    airport_map = {a.ident: a for a in model.airports}
 
     # Convert to response format
     return [
@@ -170,8 +174,8 @@ async def get_departures(
             "runway_ident": proc.runway_ident,
             "authority": proc.authority,
             "source": proc.source,
-            "airport_ident": proc.airport_ident,
-            "airport_name": airport_map.get(proc.airport_ident).name if airport_map.get(proc.airport_ident) else None
+            "airport_ident": airports[id(proc)].ident,
+            "airport_name": airports[id(proc)].name
         }
         for proc in procedures
     ]
@@ -189,21 +193,17 @@ async def get_arrivals(
 
     # Use modern query API - start with all arrivals
     proc_collection = model.procedures.arrivals()
+    airports = _airports_by_procedure()
 
     # Apply filters
     if runway:
         proc_collection = proc_collection.by_runway(runway)
 
     if airport:
-        proc_collection = proc_collection.filter(
-            lambda p: p.airport_ident == airport.upper()
-        )
+        proc_collection = proc_collection.filter(_is_at(airports, airport))
 
     # Get results with limit
     procedures = proc_collection.take(limit).all()
-
-    # Build airport lookup map
-    airport_map = {a.ident: a for a in model.airports}
 
     # Convert to response format
     return [
@@ -212,8 +212,8 @@ async def get_arrivals(
             "runway_ident": proc.runway_ident,
             "authority": proc.authority,
             "source": proc.source,
-            "airport_ident": proc.airport_ident,
-            "airport_name": airport_map.get(proc.airport_ident).name if airport_map.get(proc.airport_ident) else None
+            "airport_ident": airports[id(proc)].ident,
+            "airport_name": airports[id(proc)].name
         }
         for proc in procedures
     ]

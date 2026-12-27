@@ -173,13 +173,9 @@ async def stream_agent_response(
                     "data": {"content": chunk.content}
                 }
 
-        # Track token usage
-        elif kind == "on_llm_end":
-            output = event.get("data", {}).get("output")
-            if output:
-                usage = output.response_metadata.get("token_usage", {})
-                total_input_tokens += usage.get("prompt_tokens", 0)
-                total_output_tokens += usage.get("completion_tokens", 0)
+        # Track token usage (once per finished LLM call)
+        elif kind == "on_chat_model_end":
+            usage.record_message(event.get("data", {}).get("output"))
 
         # Plan output
         elif kind == "on_chain_end":
@@ -196,10 +192,7 @@ async def stream_agent_response(
         "event": "done",
         "data": {
             "session_id": session_id or str(uuid.uuid4()),
-            "tokens": {
-                "input": total_input_tokens,
-                "output": total_output_tokens
-            }
+            "tokens": usage.to_dict(),
         }
     }
 ```
@@ -218,33 +211,11 @@ Token usage aggregated across all LLM calls:
 - Rules Agent (rules synthesis) - if rules path
 ```
 
-### Non-Streaming Token Extraction
+### Usage Extraction (`shared/aviation_agent/usage.py`)
 
-Two extraction paths to support all providers:
+Usage is recorded **once per finished LLM call**, from `on_chat_model_end` only, via `LLMUsage.record_message(output)`. It reads LangChain's standardized `usage_metadata` (same for OpenAI, Anthropic, Google; streamed or not), and the model from `response_metadata["model_name"]`. Stream chunks are *not* counted: the aggregated message at `on_chat_model_end` already carries the streamed usage (counting both used to double the formatter's tokens).
 
-```python
-# Path 1: OpenAI - uses response_metadata.token_usage
-if kind == "on_llm_end":
-    usage = output.response_metadata.get("token_usage", {})
-    total_input_tokens += usage.get("prompt_tokens", 0)
-    total_output_tokens += usage.get("completion_tokens", 0)
-
-# Path 2: Anthropic/Google fallback - uses usage_metadata
-if not usage and hasattr(output, "usage_metadata"):
-    um = output.usage_metadata
-    total_input_tokens += um.get("input_tokens", 0)
-    total_output_tokens += um.get("output_tokens", 0)
-```
-
-| Provider | Non-Streaming Path | Key Names |
-|----------|-------------------|-----------|
-| OpenAI | `response_metadata.token_usage` | `prompt_tokens`, `completion_tokens` |
-| Anthropic | `usage_metadata` | `input_tokens`, `output_tokens` |
-| Google | `usage_metadata` | `input_tokens`, `output_tokens` |
-
-### Streaming Token Extraction
-
-Streaming uses `usage_metadata` on the final chunk — this is standardized across all providers, no special handling needed.
+`input_tokens` includes cache reads/writes (`input_token_details.cache_read` / `cache_creation`). Cost re-prices those subsets at their own rates using `MODEL_PRICING` (USD per MTok, longest model-name prefix wins). A model missing from the table still counts tokens but costs 0 and logs a warning, so add new models to `MODEL_PRICING` when you configure them.
 
 ### Token Usage in done Event
 
@@ -256,7 +227,13 @@ Streaming uses `usage_metadata` on the final chunk — this is standardized acro
     "tokens": {
       "input": 1500,
       "output": 300,
-      "total": 1800
+      "total": 1800,
+      "cache_read": 1200,
+      "cache_write": 0,
+      "cost_usd": 0.00402,
+      "by_model": {
+        "claude-sonnet-5-5": {"calls": 2, "input": 1500, "output": 300, "cache_read": 1200, "cache_write": 0, "cost_usd": 0.00402}
+      }
     }
   }
 }

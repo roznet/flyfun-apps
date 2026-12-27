@@ -26,6 +26,7 @@ def log_conversation_from_state(
     end_time: float,
     log_dir: Path,
     run_id: Optional[str] = None,
+    usage: Optional[Dict[str, Any]] = None,
 ) -> None:
     """
     Log conversation from final agent state (simple post-execution approach).
@@ -38,6 +39,7 @@ def log_conversation_from_state(
         end_time: Request end timestamp (from time.time())
         log_dir: Directory to save log files
         run_id: Optional run_id for LangSmith feedback tracking
+        usage: Optional token/cost dict (LLMUsage.to_dict()) from the stream's done event
     """
     try:
         # Extract data from state
@@ -98,6 +100,9 @@ def log_conversation_from_state(
         if run_id:
             log_entry["run_id"] = run_id
         
+        if usage:
+            log_entry["usage"] = usage
+
         # Add error if present
         if error:
             log_entry["error"] = error

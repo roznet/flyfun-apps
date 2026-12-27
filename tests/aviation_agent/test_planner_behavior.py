@@ -24,7 +24,7 @@ from typing import Any, Dict
 import pytest
 from langchain_core.messages import HumanMessage
 
-from shared.aviation_agent.adapters.langgraph_runner import _resolve_llm
+from shared.aviation_agent.llm_factory import create_llm_from_config
 from shared.aviation_agent.planning import build_planner_runnable
 from shared.aviation_agent.tools import AviationToolClient
 from tests.aviation_agent.test_utils import load_test_cases, normalize_expected, match_tool_and_args
@@ -49,13 +49,8 @@ def live_planner_llm():
     config_name = os.getenv("AVIATION_AGENT_CONFIG", "default")
     behavior_config = get_behavior_config(config_name)
 
-    return _resolve_llm(
-        None,
-        behavior_config.llms.planner.model,
-        role="planner",
-        provider=behavior_config.llms.planner.provider,
-        temperature=behavior_config.llms.planner.temperature,
-    )
+    # Same construction as production (provider, thinking, effort, ...)
+    return create_llm_from_config(behavior_config.llms.planner, role="planner", config_name=config_name)
 
 
 @pytest.fixture(scope="session")

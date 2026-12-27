@@ -123,3 +123,12 @@ def get_safe_ga_meta_db_path() -> str | None:
     
     return db_path
 
+
+def api_docs_kwargs(environment: str = ENVIRONMENT) -> dict:
+    """FastAPI arguments for /docs, /redoc and /openapi.json: off in production.
+
+    They hand scanners the list of routes.
+    """
+    if environment == "production":
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {}

@@ -265,7 +265,7 @@ See `designs/UI_FILTER_STATE_DESIGN.md`.
 ### Backend Testing
 
 - Test API endpoints directly: `curl http://localhost:8000/api/airports?country=FR`
-- Check FastAPI docs: `http://localhost:8000/docs`
+- Check FastAPI docs: `http://localhost:8000/docs` (development only, off in production)
 
 ## Troubleshooting
 

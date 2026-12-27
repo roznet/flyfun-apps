@@ -3,7 +3,8 @@
 Filter engine for applying multiple filters to airports.
 """
 import logging
-from typing import Dict, Any, List, Iterable, Optional, TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import Dict, Any, List, Iterable, Optional, Tuple, TYPE_CHECKING
 from euro_aip.models.airport import Airport
 
 from .filters import (
@@ -57,6 +58,17 @@ class FilterRegistry:
         """Get all registered filters."""
         return cls._filters.copy()
 
+    @classmethod
+    def llm_filters(cls) -> Dict[str, Filter]:
+        """Filters that LLM clients (MCP server, agent) are told about."""
+        return {name: f for name, f in cls._filters.items() if f.expose_to_llm}
+
+    @classmethod
+    def llm_description(cls) -> str:
+        """One-line-per-filter description of the ``filters`` argument."""
+        lines = [f"- {name}: {f.description}" for name, f in cls.llm_filters().items()]
+        return "Optional dict of airport criteria, all must match. Keys:\n" + "\n".join(lines)
+
 
 # Auto-register all filters
 #
@@ -86,6 +98,23 @@ FilterRegistry.register(RestaurantFilter())
 logger.info(f"Filter registry initialized with {len(FilterRegistry.list_all())} filters")
 
 
+@dataclass
+class FilterReport:
+    """Outcome of ``FilterEngine.apply_with_report``.
+
+    Attributes:
+        airports: Airports passing every filter
+        applied: The normalized filters that were applied
+        warnings: Unknown filter names or invalid values that were ignored
+        excluded_for_missing_data: Per filter, how many airports were excluded
+            only because the data needed to evaluate it is missing
+    """
+    airports: List[Airport]
+    applied: Dict[str, Any] = field(default_factory=dict)
+    warnings: List[str] = field(default_factory=list)
+    excluded_for_missing_data: Dict[str, int] = field(default_factory=dict)
+
+
 class FilterEngine:
     """
     Engine for applying filters to airports.
@@ -106,6 +135,31 @@ class FilterEngine:
             context: ToolContext with services for filters that need them
         """
         self.context = context
+
+    @staticmethod
+    def normalize(filters: Optional[Dict[str, Any]]) -> Tuple[Dict[str, Any], List[str]]:
+        """Validate and normalize filter values.
+
+        Returns (normalized filters, warnings). Unknown filter names and
+        invalid values are dropped with a warning; values meaning "don't
+        filter" (None, False for hospitality...) are dropped silently.
+        """
+        normalized: Dict[str, Any] = {}
+        warnings: List[str] = []
+        for filter_name, filter_value in (filters or {}).items():
+            filter_obj = FilterRegistry.get(filter_name)
+            if not filter_obj:
+                known = ", ".join(FilterRegistry.llm_filters())
+                warnings.append(f"Unknown filter '{filter_name}' ignored (known filters: {known})")
+                continue
+            try:
+                value = filter_obj.normalize(filter_value)
+            except ValueError as e:
+                warnings.append(f"Filter '{filter_name}' ignored: {e}")
+                continue
+            if value is not None:
+                normalized[filter_name] = value
+        return normalized, warnings
 
     def apply(
         self,
@@ -131,47 +185,74 @@ class FilterEngine:
                 "max_landing_fee": 50
             }
         """
-        if not filters:
-            return list(airports)
+        return self.apply_with_report(airports, filters).airports
 
+    def apply_with_report(
+        self,
+        airports: Iterable[Airport],
+        filters: Optional[Dict[str, Any]] = None,
+    ) -> FilterReport:
+        """Apply filters and report what was applied, ignored, or lacked data."""
+        airports = list(airports)
+        normalized, warnings = self.normalize(filters)
+        for warning in warnings:
+            logger.warning(warning)
+        if not normalized:
+            return FilterReport(airports=airports, applied={}, warnings=warnings)
+
+        filter_objs = [(name, FilterRegistry.get(name), value) for name, value in normalized.items()]
         filtered: List[Airport] = []
-        filters_applied = []
+        excluded_for_missing_data: Dict[str, int] = {}
 
         for airport in airports:
             passes_all_filters = True
 
-            for filter_name, filter_value in filters.items():
-                # Get the filter from registry
-                filter_obj = FilterRegistry.get(filter_name)
-
-                if not filter_obj:
-                    logger.warning(f"Unknown filter: {filter_name}, skipping")
-                    continue
-
-                # Track which filters are being applied (for logging)
-                if filter_name not in filters_applied:
-                    filters_applied.append(filter_name)
-
-                # Apply the filter
+            for filter_name, filter_obj, filter_value in filter_objs:
                 try:
-                    if not filter_obj.apply(
-                        airport,
-                        filter_value,
-                        self.context,
-                    ):
-                        passes_all_filters = False
-                        break  # Airport failed this filter, no need to check others
+                    passed = filter_obj.apply(airport, filter_value, self.context)
                 except Exception as e:
                     logger.error(f"Error applying filter {filter_name} to {airport.ident}: {e}")
+                    passed = False
+                if not passed:
                     passes_all_filters = False
-                    break
+                    try:
+                        missing = not filter_obj.has_data(airport, self.context)
+                    except Exception:
+                        missing = False
+                    if missing:
+                        excluded_for_missing_data[filter_name] = excluded_for_missing_data.get(filter_name, 0) + 1
+                    break  # Airport failed this filter, no need to check others
 
             if passes_all_filters:
                 filtered.append(airport)
 
-        logger.info(f"Filters applied: {filters_applied} | Input: {len(list(airports))} airports → Output: {len(filtered)} airports")
+        logger.info(f"Filters applied: {list(normalized)} | Input: {len(airports)} airports → Output: {len(filtered)} airports")
 
-        return filtered
+        return FilterReport(
+            airports=filtered,
+            applied=normalized,
+            warnings=warnings,
+            excluded_for_missing_data=excluded_for_missing_data,
+        )
+
+    def describe_matches(self, airport: Airport, filters: Dict[str, Any]) -> Dict[str, Any]:
+        """Return the airport's own value for each applied filter.
+
+        ``filters`` must already be normalized (e.g. ``FilterReport.applied``).
+        Filters with nothing meaningful to report are left out.
+        """
+        matched: Dict[str, Any] = {}
+        for filter_name in filters:
+            filter_obj = FilterRegistry.get(filter_name)
+            if not filter_obj or not filter_obj.expose_to_llm:
+                continue
+            try:
+                value = filter_obj.describe(airport, self.context)
+            except Exception:
+                value = None
+            if value is not None:
+                matched[filter_name] = value
+        return matched
 
     def get_available_filters(self) -> Dict[str, str]:
         """Get all available filters with descriptions."""

@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 echo "Building base image..."
-docker compose build base
+# --pull: newest python:3.13-slim (OS security fixes). Not on the services: they build FROM the local flyfun-base.
+docker compose build --pull base
 
 echo "Verifying base image..."
 ./verify-base-image.sh

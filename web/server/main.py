@@ -31,7 +31,7 @@ import logging
 from datetime import datetime
 import time
 
-from flyfun_common.auth import create_auth_router, get_jwt_secret, is_dev_mode
+from flyfun_common.auth import create_auth_router, is_dev_mode, session_middleware_secret
 from flyfun_common.db import init_shared_db, ensure_dev_user, get_engine, SessionLocal
 from flyfun_common.db import current_user_id, get_db, UserRow
 try:
@@ -50,8 +50,11 @@ from security_config import (
     FORCE_HTTPS, SECURITY_HEADERS, LOG_LEVEL, LOG_FORMAT
 )
 
+from config_helpers import api_docs_kwargs
+
 # Import API routes
 from api import airports, procedures, filters, statistics, rules, aviation_agent_chat, ga_friendliness, notifications, briefing, viz
+from api.client_ip import get_client_ip  # trusted IP: X-Real-IP, never the leftmost XFF
 
 from shared.tool_context import ToolContext
 
@@ -101,18 +104,6 @@ _tool_context: Optional[ToolContext] = None
 # Simple rate limiting storage (LRU-capped)
 MAX_RATE_LIMIT_ENTRIES = 10000
 request_counts = {}
-
-
-def get_client_ip(request: Request) -> str:
-    """Extract real client IP, accounting for reverse proxy headers."""
-    x_forwarded_for = request.headers.get("X-Forwarded-For")
-    if x_forwarded_for:
-        # First IP in the chain is the original client
-        return x_forwarded_for.split(",")[0].strip()
-    x_real_ip = request.headers.get("X-Real-IP")
-    if x_real_ip:
-        return x_real_ip.strip()
-    return request.client.host if request.client else "unknown"
 
 
 def check_rate_limit(client_ip: str) -> bool:
@@ -256,7 +247,8 @@ app = FastAPI(
     title="Euro AIP Airport Explorer",
     description="Interactive web application for exploring European airport data",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    **api_docs_kwargs(),
 )
 
 # Add security headers middleware
@@ -321,7 +313,7 @@ app.add_middleware(
 )
 
 # SessionMiddleware is required for OAuth state to survive the Google redirect roundtrip
-app.add_middleware(SessionMiddleware, secret_key=get_jwt_secret())
+app.add_middleware(SessionMiddleware, secret_key=session_middleware_secret())
 
 # Add exception handler for validation errors to log details
 @app.exception_handler(RequestValidationError)

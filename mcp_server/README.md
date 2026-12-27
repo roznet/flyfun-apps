@@ -4,31 +4,27 @@ This MCP (Model Context Protocol) server provides access to the Euro AIP airport
 
 ## Features
 
-The server provides the following tools:
+The server provides the following tools (implementations live in `shared/airport_tools.py`, shared with the web chatbot):
 
-### 1. Airport Search (`search_airports`)
-- Search airports by name, ICAO code, or city
-- Filter by country, customs, fuel types, restaurants, runway type
-- Returns detailed facility information
+| Tool | What it does |
+|---|---|
+| `get_data_coverage` | AIRAC cycle, source and airport count per country |
+| `search_airports` | Search by ICAO, IATA, name or city |
+| `find_airports_near_location` | Airports within a radius of an ICAO code, place or lat/lon |
+| `find_airports_near_route` | Airports along a route (optional via points, time limit from departure) |
+| `get_airport_details` | Full details for one airport (runways, procedures, frequencies, AIP) |
+| `get_notification_for_airport` | Customs/PPR notification rules, optionally for a given day |
+| `calculate_flight_distance` | Great-circle distance and flight time |
+| `list_aip_fields` | The AIP fields available, with IDs and airport counts |
+| `query_aip_fields` | One AIP field across airports: by country, ICAO prefix or list, text search (`contains`), change history (`changed_since`) |
 
-### 2. Airport Details (`get_airport_details`)
-- Get comprehensive information about a specific airport
-- Includes facilities, runways, procedures, and special status
+The three search tools share:
 
-### 3. Route-Based Search (`find_airports_near_route`)
-- Find airports within a specified distance from a flight route
-- Perfect for planning fuel stops or customs stops
-- Filter by facilities needed
+- **`filters`**: airport criteria (customs, IFR, fuel, runway, restaurant, hotel, landing fee, notice hours). The list given to clients is generated from `FilterRegistry`, so it always matches what the engine accepts. Values are normalized (`restaurant: true` means `"vicinity"`); unknown filters or invalid values are reported in `filter_warnings` instead of being ignored silently, and `excluded_for_missing_data` counts airports dropped only because the data is missing.
+- **`matched`** on each airport: its own value for each applied filter, so the client can tell why it matched.
+- **`include_fields`**: AIP fields (e.g. `["302"]` for customs) returned with each airport.
 
-### 4. Closest Airport (`find_closest_airport`)
-- Find the nearest airport to a location or city
-- Automatically suggests nearest customs airport if needed
-- Filter by runway type and customs availability
-
-### 5. Airport Procedures (`get_airport_procedures`)
-- Get instrument procedures for specific airports
-- Filter by procedure type (approach, departure, arrival)
-- Filter by runway
+Geographic tools return a map link in `action.url`; the bulky `visualization` block used to build it is not sent to the client.
 
 ## Setup
 

@@ -33,7 +33,7 @@ Usage:
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dc_field
 from typing import Any, Callable, Dict, Iterable, List, Optional, OrderedDict as OrderedDictType, TypedDict
 import os
 import urllib.parse
@@ -293,9 +293,25 @@ class AirportFilterResult:
     Attributes:
         airports: Filtered and sorted list of Airport objects
         notification_infos: Dict mapping ICAO codes to NotificationInfo objects
+        applied_filters: Normalized filters actually applied (caller-facing ones only)
+        filter_warnings: Filters or values that were ignored, and why
+        excluded_for_missing_data: Per filter, airports excluded only for lack of data
     """
     airports: List[Airport]
     notification_infos: Dict[str, Any]
+    applied_filters: Dict[str, Any] = dc_field(default_factory=dict)
+    filter_warnings: List[str] = dc_field(default_factory=list)
+    excluded_for_missing_data: Dict[str, int] = dc_field(default_factory=dict)
+    max_hours_notice: Optional[int] = None
+
+    def response_fields(self) -> Dict[str, Any]:
+        """Fields every airport search tool adds to its response when non-empty."""
+        out: Dict[str, Any] = {}
+        if self.filter_warnings:
+            out["filter_warnings"] = self.filter_warnings
+        if self.excluded_for_missing_data:
+            out["excluded_for_missing_data"] = self.excluded_for_missing_data
+        return out
 
 
 def _filter_and_sort_airports(
@@ -330,16 +346,30 @@ def _filter_and_sort_airports(
         AirportFilterResult with sorted airports and notification info dict
     """
     # 1. Build effective filters (always exclude large airports unless explicitly included)
-    effective_filters: Dict[str, Any] = {}
+    effective_filters: Dict[str, Any] = dict(filters or {})
+    # max_hours_notice is accepted inside filters too (it is a notification
+    # criterion, not a FilterEngine filter)
+    filter_warnings: List[str] = []
+    if "max_hours_notice" in effective_filters:
+        notice_value = effective_filters.pop("max_hours_notice")
+        if max_hours_notice is None and notice_value is not None:
+            try:
+                max_hours_notice = int(notice_value)
+            except (TypeError, ValueError):
+                filter_warnings.append(
+                    f"Filter 'max_hours_notice' ignored: expected a number of hours, got {notice_value!r}"
+                )
     if not include_large_airports:
         effective_filters["exclude_large_airports"] = True
-    if filters:
-        effective_filters.update(filters)
 
     # 2. Apply filters using FilterEngine
-    if effective_filters:
-        filter_engine = FilterEngine(context=ctx)
-        airports = filter_engine.apply(airports, effective_filters)
+    filter_engine = FilterEngine(context=ctx)
+    report = filter_engine.apply_with_report(airports, effective_filters)
+    airports = report.airports
+    filter_warnings.extend(report.warnings)
+    applied_filters = {
+        k: v for k, v in report.applied.items() if k != "exclude_large_airports"
+    }
 
     # 3. Fetch notification info for all candidate airports
     notification_infos: Dict[str, Any] = {}
@@ -374,8 +404,76 @@ def _filter_and_sort_airports(
 
     return AirportFilterResult(
         airports=sorted_airports,
-        notification_infos=notification_infos
+        notification_infos=notification_infos,
+        applied_filters=applied_filters,
+        filter_warnings=filter_warnings,
+        excluded_for_missing_data=report.excluded_for_missing_data,
+        max_hours_notice=max_hours_notice,
     )
+
+
+def _resolve_include_fields(
+    ctx: ToolContext,
+    include_fields: Optional[List[str]],
+) -> tuple:
+    """Resolve requested AIP fields (names or IDs) to known standard fields.
+
+    Returns (list of field_info dicts, warnings).
+    """
+    if not include_fields:
+        return [], []
+    known_fields = _aip_collect_std_fields(ctx.model)
+    resolved: List[Dict[str, Any]] = []
+    warnings: List[str] = []
+    for requested in include_fields:
+        info = _aip_resolve_field(str(requested), known_fields)
+        if info is None:
+            warnings.append(
+                f"Unknown AIP field '{requested}' in include_fields (use list_aip_fields to see available fields)"
+            )
+        elif info not in resolved:
+            resolved.append(info)
+    return resolved, warnings
+
+
+def _airport_aip_field_values(
+    airport: Airport,
+    fields: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Return {std_field name: value} for the requested fields (None when missing)."""
+    wanted = {f["std_field_id"]: f["std_field"] for f in fields}
+    values: Dict[str, Any] = {name: None for name in wanted.values()}
+    for entry in getattr(airport, "aip_entries", None) or []:
+        fid = getattr(entry, "std_field_id", None)
+        if fid in wanted and values[wanted[fid]] is None:
+            values[wanted[fid]] = getattr(entry, "value", None)
+    return values
+
+
+def _annotate_airport_summaries(
+    ctx: ToolContext,
+    summaries: List[Dict[str, Any]],
+    result: AirportFilterResult,
+    aip_fields: List[Dict[str, Any]],
+) -> None:
+    """Add ``matched`` (why each airport passed the filters) and ``aip_fields``.
+
+    Only call this on the airports returned to the caller: ``describe`` may
+    hit the GA friendliness service once per airport and filter.
+    """
+    if not result.applied_filters and not aip_fields:
+        return
+    engine = FilterEngine(context=ctx)
+    for summary in summaries:
+        airport = ctx.model.airports.get(summary["ident"])
+        if airport is None:
+            continue
+        if result.applied_filters:
+            matched = engine.describe_matches(airport, result.applied_filters)
+            if matched:
+                summary["matched"] = matched
+        if aip_fields:
+            summary["aip_fields"] = _airport_aip_field_values(airport, aip_fields)
 
 
 def _build_filter_profile(
@@ -404,7 +502,7 @@ def _build_filter_profile(
 
     # Direct copy keys (values matter - strings or numbers, not booleans)
     for key in ["country", "max_runway_length_ft", "min_runway_length_ft", "max_landing_fee",
-                "hotel", "restaurant"]:
+                "hotel", "restaurant", "fuel_type"]:
         if filters.get(key):
             profile[key] = filters[key]
 
@@ -470,6 +568,7 @@ def search_airports(
     filters: Optional[Dict[str, Any]] = None,
     include_large_airports: bool = False,
     priority_strategy: str = "persona_optimized",
+    include_fields: Optional[List[str]] = None,
     **kwargs: Any,  # Accept _persona_id injected by ToolRunner
 ) -> Dict[str, Any]:
     """
@@ -488,10 +587,14 @@ def search_airports(
     **By default, large commercial airports are excluded** (not suitable for GA).
     Set include_large_airports=True only if user explicitly asks for large/commercial airports.
 
+    Set include_fields (AIP field names or IDs, e.g. ["302"]) to get that AIP
+    text with each airport.
+
     Returns matching airports sorted by priority.
     """
     q = query.upper().strip()
     matches: List[Airport] = []
+    aip_fields, field_warnings = _resolve_include_fields(ctx, include_fields)
 
     # Check if query contains multiple ICAO codes (space-separated 4-letter codes)
     # Filter out common conjunctions like "and", "or", commas
@@ -519,12 +622,15 @@ def search_airports(
         )
 
         airport_summaries = [_airport_summary(a) for a in result.airports]
-        filter_profile = _build_filter_profile({"search_query": query}, filters)
+        _annotate_airport_summaries(ctx, airport_summaries, result, aip_fields)
+        filter_profile = _build_filter_profile({"search_query": query}, result.applied_filters)
 
         return {
             "count": len(airport_summaries),
             "airports": airport_summaries,
             "filter_profile": filter_profile,
+            **result.response_fields(),
+            **({"field_warnings": field_warnings} if field_warnings else {}),
             "visualization": {
                 "type": "markers",
                 "data": airport_summaries
@@ -586,18 +692,21 @@ def search_airports(
 
     # Convert to summaries
     airport_summaries = [_airport_summary(a) for a in result.airports]
+    _annotate_airport_summaries(ctx, airport_summaries[:max_results], result, aip_fields)
 
     # Generate filter profile for UI synchronization
     # Include detected country so UI can sync the country filter dropdown
     base_profile: Dict[str, Any] = {"search_query": query}
     if detected_country:
         base_profile["country"] = detected_country
-    filter_profile = _build_filter_profile(base_profile, filters)
+    filter_profile = _build_filter_profile(base_profile, result.applied_filters)
 
     return {
         "count": len(airport_summaries),
         "airports": airport_summaries[:max_results],  # Limited for LLM
         "filter_profile": filter_profile,
+        **result.response_fields(),
+        **({"field_warnings": field_warnings} if field_warnings else {}),
         "visualization": {
             "type": "markers",
             "data": airport_summaries  # Show ALL matching airports on map
@@ -617,6 +726,7 @@ def find_airports_near_location(
     # Optional pre-resolved center (bypasses geocoding) - used by REST API
     center_lat: Optional[float] = None,
     center_lon: Optional[float] = None,
+    include_fields: Optional[List[str]] = None,
     **kwargs: Any,  # Accept _persona_id injected by ToolRunner
 ) -> Dict[str, Any]:
     """
@@ -639,9 +749,15 @@ def find_airports_near_location(
     4) Applies optional filters (fuel, customs, runway, etc.) and priority sorting
     5) If max_hours_notice is set, filters to airports requiring at most that many hours notice
 
+    Set include_fields (AIP field names or IDs, e.g. ["302", "Restaurants"]) to get
+    that AIP text with each airport, e.g. "what do the customs entries say for
+    airports near Lyon".
+
     **By default, large commercial airports are excluded** (not suitable for GA).
     Set include_large_airports=True only if user explicitly asks for large/commercial airports.
     """
+    aip_fields, field_warnings = _resolve_include_fields(ctx, include_fields)
+
     # Use pre-resolved center if provided, otherwise try ICAO lookup then geocode
     if center_lat is not None and center_lon is not None:
         geocode = {
@@ -709,12 +825,13 @@ def find_airports_near_location(
 
     total_count = len(airports)
     airports_for_llm = airports[:max_results]
+    _annotate_airport_summaries(ctx, airports_for_llm, result, aip_fields)
 
     # Generate filter profile for UI synchronization
     filter_profile = _build_filter_profile(
         {"location_query": location_query, "radius_nm": max_distance_nm},
-        filters,
-        max_hours_notice,
+        result.applied_filters,
+        result.max_hours_notice,
     )
 
     return {
@@ -723,6 +840,8 @@ def find_airports_near_location(
         "center": {"lat": geocode["lat"], "lon": geocode["lon"], "label": geocode["formatted"]},
         "airports": airports_for_llm,  # Limited for LLM
         "filter_profile": filter_profile,
+        **result.response_fields(),
+        **({"field_warnings": field_warnings} if field_warnings else {}),
         "visualization": {
             "type": "point_with_markers",
             "point": {
@@ -750,6 +869,7 @@ def find_airports_near_route(
     max_leg_time_hours: Optional[float] = None,  # Filter by max flight time from departure
     cruise_speed_kts: Optional[float] = None,  # Cruise speed for time-based filtering
     aircraft_type: Optional[str] = None,  # Aircraft type for speed lookup
+    include_fields: Optional[List[str]] = None,  # AIP fields to return with each airport
     **kwargs: Any,  # Accept _persona_id injected by ToolRunner
 ) -> Dict[str, Any]:
     """
@@ -798,8 +918,13 @@ def find_airports_near_route(
     **By default, large commercial airports are excluded** (not suitable for GA).
     Set include_large_airports=True only if user explicitly asks for large/commercial airports.
 
+    Set include_fields (AIP field names or IDs, e.g. ["302"]) to get that AIP text
+    with each airport, e.g. "what do the customs entries say along the route".
+
     Useful for finding fuel stops, alternates, or customs stops along a route.
     """
+    aip_fields, field_warnings = _resolve_include_fields(ctx, include_fields)
+
     # Resolve cruise speed if time-based filtering requested
     max_enroute_distance_nm: Optional[float] = None
     resolved_speed: Optional[float] = None
@@ -977,12 +1102,13 @@ def find_airports_near_route(
 
     total_count = len(airports)
     airports_for_llm = airports[:max_results]
+    _annotate_airport_summaries(ctx, airports_for_llm, result, aip_fields)
 
     # Generate filter profile for UI synchronization
     filter_profile = _build_filter_profile(
         {"route_distance": max_distance_nm},
-        filters,
-        max_hours_notice,
+        result.applied_filters,
+        result.max_hours_notice,
     )
 
     # Add time-based filter info if applicable
@@ -996,6 +1122,8 @@ def find_airports_near_route(
         "count": total_count,
         "airports": airports_for_llm,  # Limited for LLM
         "filter_profile": filter_profile,  # Filter settings for UI sync
+        **result.response_fields(),
+        **({"field_warnings": field_warnings} if field_warnings else {}),
         "missing_info": [],  # No missing info on success
         "substitutions": {
             "from": {
@@ -1470,9 +1598,14 @@ def _aip_get_field_values(
     *,
     country: Optional[str] = None,
     icao_codes: Optional[List[str]] = None,
+    icao_prefix: Optional[str] = None,
+    contains: Optional[str] = None,
     max_results: int = 20,
 ) -> tuple:
     """Retrieve a specific AIP field value for airports matching criteria.
+
+    ``icao_prefix`` keeps airports whose ICAO code starts with it (e.g. "LF").
+    ``contains`` keeps airports whose field text contains it (case-insensitive).
 
     Uses the euro_aip collection API for airport selection.
 
@@ -1491,11 +1624,19 @@ def _aip_get_field_values(
         icao_set = {c.upper() for c in icao_codes}
         airports = airports.filter(lambda a: a.ident in icao_set)
 
+    if icao_prefix:
+        prefix = icao_prefix.upper()
+        airports = airports.filter(lambda a: a.ident.startswith(prefix))
+
+    needle = contains.lower() if contains else None
+
     results: List[Dict[str, Any]] = []
     total_count = 0
     for airport in airports:
         for entry in airport.aip_entries:
             if getattr(entry, "std_field_id", None) == std_field_id:
+                if needle is not None and needle not in str(getattr(entry, "value", "") or "").lower():
+                    break  # one value per airport, and it doesn't match
                 total_count += 1
                 if len(results) < max_results:
                     results.append({
@@ -1510,6 +1651,11 @@ def _aip_get_field_values(
     return results, total_count
 
 
+def _sql_like_escape(text: str) -> str:
+    """Escape LIKE wildcards so user text is matched literally (ESCAPE '\\')."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _aip_get_field_changes(
     storage: Any,
     std_field_id: int,
@@ -1517,9 +1663,13 @@ def _aip_get_field_changes(
     *,
     country: Optional[str] = None,
     icao_codes: Optional[List[str]] = None,
+    icao_prefix: Optional[str] = None,
+    contains: Optional[str] = None,
     max_results: int = 20,
 ) -> tuple:
     """Query aip_entries_changes for field modifications since a date.
+
+    ``contains`` matches the old or the new value (case-insensitive).
 
     Requires raw SQL because euro_aip DatabaseStorage does not yet expose
     a change-query API.
@@ -1556,6 +1706,18 @@ def _aip_get_field_changes(
                 placeholders = ",".join("?" for _ in icao_codes)
                 where_clause += f" AND c.airport_icao IN ({placeholders})"
                 params.extend(c.upper() for c in icao_codes)
+
+            if icao_prefix:
+                where_clause += " AND c.airport_icao LIKE ? ESCAPE '\\'"
+                params.append(_sql_like_escape(icao_prefix.upper()) + "%")
+
+            if contains:
+                where_clause += (
+                    " AND (LOWER(c.old_value) LIKE ? ESCAPE '\\'"
+                    " OR LOWER(c.new_value) LIKE ? ESCAPE '\\')"
+                )
+                pattern = "%" + _sql_like_escape(contains.lower()) + "%"
+                params.extend([pattern, pattern])
 
             # Get total count before applying LIMIT
             count_query = f"""
@@ -1649,6 +1811,8 @@ def query_aip_fields(
     icao_codes: Optional[List[str]] = None,
     changed_since: Optional[str] = None,
     max_results: int = 20,
+    icao_prefix: Optional[str] = None,
+    contains: Optional[str] = None,
     **kwargs: Any,
 ) -> Dict[str, Any]:
     """Query raw AIP field values for airports matching criteria.
@@ -1660,6 +1824,11 @@ def query_aip_fields(
 
     Common fields: Customs and immigration (302), Hotels (501),
     Restaurants (502), ATS (101), Maintenance, Type of Traffic permitted (207).
+
+    Scope with ``country`` (ISO-2), ``icao_prefix`` (e.g. "LF"), or
+    ``icao_codes``. ``contains`` keeps only airports whose field text contains
+    the given text (e.g. "H24"), or whose old/new value does with
+    ``changed_since``.
 
     Use list_aip_fields to discover all available fields.
     """
@@ -1692,6 +1861,8 @@ def query_aip_fields(
             changed_since,
             country=country,
             icao_codes=icao_codes,
+            icao_prefix=icao_prefix,
+            contains=contains,
             max_results=max_results,
         )
 
@@ -1724,6 +1895,8 @@ def query_aip_fields(
             std_field_id,
             country=country,
             icao_codes=icao_codes,
+            icao_prefix=icao_prefix,
+            contains=contains,
             max_results=max_results,
         )
 
@@ -2170,6 +2343,45 @@ def _compare_rules_between_countries_tool(
 # SECTION 7: TOOL REGISTRY
 # =============================================================================
 
+def _filters_param_schema() -> Dict[str, Any]:
+    """JSON schema for the ``filters`` argument.
+
+    The description is generated from the FilterRegistry, so it always lists
+    exactly the filters (and values) the engine accepts.
+    """
+    from .filtering import FilterRegistry
+
+    return {
+        "type": "object",
+        "description": (
+            "IMPORTANT: include filters for every airport characteristic the user mentions "
+            "(fuel, customs, IFR, runway, restaurant, hotel, country...). "
+            + filters_description(FilterRegistry)
+        ),
+    }
+
+
+def filters_description(registry: Any) -> str:
+    """Description of the ``filters`` argument shared by the agent and MCP server."""
+    return (
+        registry.llm_description()
+        + "\n- max_hours_notice: customs/PPR notice at most this many hours"
+        + "\nEach returned airport has a 'matched' dict with its own value for each filter; "
+        "ignored filters are reported in 'filter_warnings'."
+    )
+
+
+_INCLUDE_FIELDS_PARAM: Dict[str, Any] = {
+    "type": "array",
+    "items": {"type": "string"},
+    "description": (
+        "AIP fields to return with each airport, by name or ID (e.g. ['302'] for "
+        "customs, ['Restaurants', 'Fuelling']). Use when the user asks what the AIP "
+        "says about something for these airports, instead of a separate query_aip_fields call."
+    ),
+}
+
+
 def _build_shared_tool_specs() -> OrderedDictType[str, ToolSpec]:
     """
     Create the ordered manifest of shared tools.
@@ -2211,10 +2423,8 @@ def _build_shared_tool_specs() -> OrderedDictType[str, ToolSpec]:
                             "description": "Maximum number of airports to return. Default is 5. Use higher values (e.g., 10, 20) when user asks for 'all airports', 'more airports', or specifies a number.",
                             "default": 5,
                         },
-                        "filters": {
-                            "type": "object",
-                            "description": "IMPORTANT: Use filters object to filter airports by characteristics mentioned in user's request. Examples: {'has_avgas': True} for AVGAS fuel, {'point_of_entry': True} for customs, {'has_hard_runway': True} for paved runways, {'has_procedures': True} for IFR, {'country': 'FR'} for country. ALWAYS include filters when user specifies characteristics.",
-                        },
+                        "filters": _filters_param_schema(),
+                        "include_fields": _INCLUDE_FIELDS_PARAM,
                         "include_large_airports": {
                             "type": "boolean",
                             "description": "Include large commercial airports (e.g., Heathrow, CDG, JFK). Default is False - large airports are excluded as they are not suitable for GA. Set to True ONLY if user explicitly asks for large/commercial/major airports.",
@@ -2254,10 +2464,8 @@ def _build_shared_tool_specs() -> OrderedDictType[str, ToolSpec]:
                             "description": "Maximum number of airports to return. Default is 5. Use higher values (e.g., 10, 20) when user asks for 'all airports', 'more airports', or specifies a number.",
                             "default": 5,
                         },
-                        "filters": {
-                            "type": "object",
-                            "description": "Airport filters (fuel, customs, runway length, etc.).",
-                        },
+                        "filters": _filters_param_schema(),
+                        "include_fields": _INCLUDE_FIELDS_PARAM,
                         "include_large_airports": {
                             "type": "boolean",
                             "description": "Include large commercial airports (e.g., Heathrow, CDG, JFK). Default is False - large airports are excluded as they are not suitable for GA. Set to True ONLY if user explicitly asks for large/commercial/major airports.",
@@ -2310,10 +2518,8 @@ def _build_shared_tool_specs() -> OrderedDictType[str, ToolSpec]:
                             "description": "Maximum number of airports to return. Default is 5. Use higher values (e.g., 10, 20) when user asks for 'all airports', 'more airports', or specifies a number.",
                             "default": 5,
                         },
-                        "filters": {
-                            "type": "object",
-                            "description": "IMPORTANT: Use filters object to filter airports by characteristics mentioned in user's request. Examples: {'has_avgas': True} for AVGAS fuel, {'point_of_entry': True} for customs, {'has_hard_runway': True} for paved runways, {'has_procedures': True} for IFR, {'country': 'FR'} for country. ALWAYS include filters when user specifies characteristics like fuel type, customs, runway type, etc.",
-                        },
+                        "filters": _filters_param_schema(),
+                        "include_fields": _INCLUDE_FIELDS_PARAM,
                         "include_large_airports": {
                             "type": "boolean",
                             "description": "Include large commercial airports (e.g., Heathrow, CDG, JFK). Default is False - large airports are excluded as they are not suitable for GA. Set to True ONLY if user explicitly asks for large/commercial/major airports.",
@@ -2482,6 +2688,14 @@ def _build_shared_tool_specs() -> OrderedDictType[str, ToolSpec]:
                         "changed_since": {
                             "type": "string",
                             "description": "ISO date (YYYY-MM-DD). When set, returns only airports where this field changed after this date, with old and new values. Use for 'what changed recently' queries.",
+                        },
+                        "icao_prefix": {
+                            "type": "string",
+                            "description": "ICAO code prefix to scope airports (e.g., 'LF' for France, 'EGT'). Alternative to country.",
+                        },
+                        "contains": {
+                            "type": "string",
+                            "description": "Only airports whose field text contains this (case-insensitive), e.g. 'H24', 'PPR', 'JET A1'.",
                         },
                         "max_results": {
                             "type": "integer",

@@ -155,7 +155,7 @@ Tile caching (CachedTileOverlay, OfflineTileManager), bundled data (airports.db,
 
 ### Auth & Usage Tracking
 Google OAuth SSO via flyfun-common, chatbot gating behind login, per-user daily rate limiting, cost tracking via shared ledger. Public endpoints stay open, only LLM chat requires auth.
-Key exports: `ChatUsageRow`, `check_chat_rate_limit`, `log_chat_usage`, `AuthState`
+Key exports: `ChatUsageRow`, `reserve_chat`, `finalize_chat_usage`, `check_budget` (LLM spend cap), `AuthState`
 → Full doc: AUTH_USAGE.md
 
 ### Docker Deployment

@@ -112,30 +112,22 @@ class QueryReformulator:
         
         if self.llm is None:
             try:
-                from langchain_openai import ChatOpenAI
-                # Try to get model from behavior_config, fallback to env var, then default
-                try:
-                    from .config import get_settings, get_behavior_config
-                    settings = get_settings()
-                    behavior_config = get_behavior_config(settings.agent_config_name)
-                    # Use formatter model for reformulation (or planner if formatter not set)
-                    model = (
-                        behavior_config.llms.formatter.model or
-                        behavior_config.llms.planner.model or
-                        "gpt-4o-mini"  # Default if no config
-                    )
-                    temperature = behavior_config.llms.formatter.temperature
-                except Exception:
-                    # Fallback to default (config loading failed)
-                    model = "gpt-4o-mini"
-                    temperature = 0.0
-                self.llm = ChatOpenAI(model=model, temperature=temperature)
-                logger.debug(f"Initialized reformulation LLM: {model} (temperature={temperature})")
-            except ImportError:
-                logger.warning(
-                    "Query reformulation requires langchain-openai. "
-                    "Proceeding without reformulation."
+                from .config import get_settings, get_behavior_config
+                from .llm_factory import create_llm_from_config
+
+                settings = get_settings()
+                behavior_config = get_behavior_config(settings.agent_config_name)
+                # Use formatter LLM config for reformulation (non-streaming)
+                self.llm = create_llm_from_config(
+                    behavior_config.llms.formatter,
+                    role="reformulation",
+                    model=behavior_config.llms.formatter.model or behavior_config.llms.planner.model,
+                    streaming=False,
+                    config_name=settings.agent_config_name,
                 )
+                logger.debug(f"Initialized reformulation LLM: {self.llm}")
+            except Exception as e:
+                logger.warning(f"Query reformulation LLM unavailable ({e}). Proceeding without reformulation.")
                 self.llm = None
         
         self._initialized = True
@@ -171,7 +163,7 @@ Guidelines:
 Formal question:"""
             
             response = self.llm.invoke(prompt)
-            reformulated = response.content.strip().strip('"').strip()
+            reformulated = response.text.strip().strip('"').strip()
             
             if reformulated and reformulated != query:
                 logger.debug(f"Reformulated: '{query}' → '{reformulated}'")

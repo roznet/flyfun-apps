@@ -125,10 +125,10 @@ class TestQueryReformulator:
     
     def test_reformulation_with_mock_llm(self):
         """Test query reformulation with mocked LLM."""
+        from langchain_core.messages import AIMessage
+
         mock_llm = Mock()
-        mock_response = Mock()
-        mock_response.content = "What are the flight plan filing requirements?"
-        mock_llm.invoke.return_value = mock_response
+        mock_llm.invoke.return_value = AIMessage(content="What are the flight plan filing requirements?")
         
         reformulator = QueryReformulator(llm=mock_llm)
         result = reformulator.reformulate("Do I need to file a flight plan?")
