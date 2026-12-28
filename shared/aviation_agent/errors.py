@@ -2,7 +2,8 @@
 
 Agent nodes keep the raw error in state (it is logged); what is shown to the
 user goes through ``user_facing_error`` so provider details such as billing
-URLs or quota messages never reach the chat.
+URLs or quota messages never reach the chat. Where an error is first caught,
+``log_provider_error`` logs the ones that need action on our side, once.
 """
 from __future__ import annotations
 
@@ -26,7 +27,15 @@ UNAVAILABLE_MESSAGE = (
 _MESSAGES = {
     "quota": QUOTA_MESSAGE,
     "rate_limit": RATE_LIMIT_MESSAGE,
+    "auth": UNAVAILABLE_MESSAGE,
     "unavailable": UNAVAILABLE_MESSAGE,
+}
+
+# Kinds that stay broken until someone acts (add credits, fix the key). Each has
+# a distinct log line so the condition is easy to find or alert on.
+_LOG_LINES = {
+    "quota": "LLM provider quota exhausted",
+    "auth": "LLM provider rejected the API key",
 }
 
 # Checked in order: the first group with a matching marker wins. Markers are
@@ -48,11 +57,13 @@ _CLASSIFIERS = (
         "too many requests",
         "error code: 429",
     )),
-    ("unavailable", (
+    ("auth", (
         "invalid_api_key",
         "incorrect api key",
         "authentication_error",
         "error code: 401",
+    )),
+    ("unavailable", (
         "overloaded",
         "error code: 529",
         "error code: 503",
@@ -64,7 +75,7 @@ _CLASSIFIERS = (
 
 
 def classify_provider_error(error: Union[BaseException, str, None]) -> Optional[str]:
-    """Return 'quota', 'rate_limit' or 'unavailable' for LLM provider errors, else None."""
+    """Return 'quota', 'rate_limit', 'auth' or 'unavailable' for LLM provider errors, else None."""
     if error is None:
         return None
     text = str(error)
@@ -82,7 +93,11 @@ def user_facing_error(error: Union[BaseException, str, None], default: str) -> s
     kind = classify_provider_error(error)
     if kind is None:
         return default
-    if kind == "quota":
-        # Distinct log line so the condition is easy to find or alert on
-        logger.error("LLM provider quota exhausted: %s", error)
     return _MESSAGES[kind]
+
+
+def log_provider_error(error: Union[BaseException, str, None]) -> None:
+    """Log quota and API key errors. Call only where the error is first caught."""
+    line = _LOG_LINES.get(classify_provider_error(error))
+    if line:
+        logger.error("%s: %s", line, error)

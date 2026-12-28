@@ -6,7 +6,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 from langchain_core.messages import BaseMessage
 
-from ..errors import user_facing_error
+from ..errors import log_provider_error, user_facing_error
 from ..usage import LLMUsage
 
 logger = logging.getLogger(__name__)
@@ -284,6 +284,7 @@ async def stream_aviation_agent(
 
     except Exception as e:
         logger.exception("Error in stream_aviation_agent")
+        log_provider_error(e)
         yield {
             "event": "error",
             "data": {"message": user_facing_error(e, default=str(e))}

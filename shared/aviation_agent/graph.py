@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional
 
 from langgraph.graph import END, StateGraph
 
-from .errors import user_facing_error
+from .errors import log_provider_error, user_facing_error
 from .config import get_settings, get_behavior_config
 from shared.tool_context import get_tool_context_settings
 from .execution import ToolRunner
@@ -83,6 +83,7 @@ def _build_agent_graph(
             reasoning = ". ".join(reasoning_parts) + "."
             return {"plan": plan, "planning_reasoning": reasoning}
         except Exception as e:
+            log_provider_error(e)
             return {"error": str(e)}
 
     def predict_next_queries_node(state: AgentState) -> Dict[str, Any]:
@@ -220,6 +221,7 @@ def _build_agent_graph(
             
         except Exception as e:
             logger.error(f"Tool execution error: {e}", exc_info=True)
+            log_provider_error(e)
             return {"error": str(e)}
 
     # Build formatter chains - this allows LangGraph to capture streaming
@@ -349,6 +351,7 @@ def _build_agent_graph(
             }
         except Exception as e:
             logger.exception("Formatter node error")
+            log_provider_error(e)
             return {
                 "final_answer": user_facing_error(
                     e, default=f"Error formatting response: {str(e)}"
