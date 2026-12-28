@@ -6,6 +6,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 from langchain_core.messages import BaseMessage
 
+from ..errors import user_facing_error
 from ..usage import LLMUsage
 
 logger = logging.getLogger(__name__)
@@ -236,7 +237,7 @@ async def stream_aviation_agent(
                 if output.get("error"):
                     yield {
                         "event": "error",
-                        "data": {"message": output["error"]}
+                        "data": {"message": user_facing_error(output["error"], default=output["error"])}
                     }
 
                 # Emit UI payload
@@ -285,6 +286,6 @@ async def stream_aviation_agent(
         logger.exception("Error in stream_aviation_agent")
         yield {
             "event": "error",
-            "data": {"message": str(e)}
+            "data": {"message": user_facing_error(e, default=str(e))}
         }
 
