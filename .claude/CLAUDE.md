@@ -34,7 +34,7 @@ cd web/client && npm run type-check        # after a frontend change
 - **CI runs no tests.** It checks that `requirements.txt` resolves, and the review bot reads the code. Run the tests
   yourself and say what you ran.
 - An `ImportError` from `flyfun_common` or `euro_aip` means the venv is older than `requirements.txt`, not broken code:
-  `pip install -r requirements.txt`.
+  `uv pip install --python venv/bin/python -r requirements.txt` (the venv has no `pip`).
 - Planner behaviour tests call a real LLM and cost money (`RUN_PLANNER_BEHAVIOR_TESTS=1`): see `/agent-test`.
 - Dev server: `/devserver` (backend 8010, Vite 3010). Vite rebuilds by itself, so don't run `npm run build`.
 - The apps have no CI build. Without Xcode, say "written, not compiled".
