@@ -27,7 +27,7 @@ an old ignored copy: don't read or edit it.
 
 ```bash
 source venv/bin/activate
-python -m pytest -q                        # from the repo root; tests that call an LLM are skipped
+python -m pytest -q                        # from the repo root
 cd web/client && npm run type-check        # after a frontend change
 ```
 
@@ -35,6 +35,7 @@ cd web/client && npm run type-check        # after a frontend change
   yourself and say what you ran.
 - An `ImportError` from `flyfun_common` or `euro_aip` means the venv is older than `requirements.txt`, not broken code:
   `uv pip install --python venv/bin/python -r requirements.txt` (the venv has no `pip`).
+- The tests read your `.env`. The rules search tests call OpenAI for embeddings and fail when its account has no credits.
 - Planner behaviour tests call a real LLM and cost money (`RUN_PLANNER_BEHAVIOR_TESTS=1`): see `/agent-test`.
 - Dev server: `/devserver` (backend 8010, Vite 3010). Vite rebuilds by itself, so don't run `npm run build`.
 - The apps have no CI build. Without Xcode, say "written, not compiled".
