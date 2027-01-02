@@ -31,8 +31,11 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture(scope="session", autouse=True)
-def setup_test_env():
+def setup_test_env(tmp_path_factory):
     """Set up test environment variables for aviation agent."""
+    # A throwaway database, not the dev one in data/
+    os.environ["DATA_DIR"] = str(tmp_path_factory.mktemp("db"))
+
     # Ensure agent is enabled
     os.environ["AVIATION_AGENT_ENABLED"] = "true"
     
