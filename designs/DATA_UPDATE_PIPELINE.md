@@ -12,8 +12,8 @@ Aviation AIP data changes every 28 days (AIRAC cycle). This pipeline fetches dat
 ┌─────────────────────┐
 │  data_update.py     │  ← Main orchestrator
 │  (modes: web,       │
-│   autorouter, aip,  │
-│   reviews, initial) │
+│   aip, reviews,     │
+│   initial)          │
 └────────┬────────────┘
          │
     ┌────┴────────────────────────────────┐
@@ -27,7 +27,7 @@ Aviation AIP data changes every 28 days (AIRAC cycle). This pipeline fetches dat
 │ - france_web │                   │ - build_ga_notifications.py
 │ - uk_web     │                   │ - build_ga_friendliness.py --aip-only
 │ - norway_web │                   │ - _stamp_airac_metadata()
-│ - autorouter │                   └───────────────┘
+│ - germany    │                   └───────────────┘
 └──────┬───────┘
        │
        ▼
@@ -49,22 +49,22 @@ Entry point for all data operations. Modes:
 | Mode | What it does |
 |------|-------------|
 | `initial` | Full build from scratch (web → sync → reviews) |
-| `web` | Fetch France/UK/Norway web sources → sync derived |
-| `autorouter ED EB LO` | Fetch via autorouter for given prefixes → sync derived |
+| `web` | Fetch France, UK, Germany, Norway, Slovenia and Austria → sync derived |
 | `aip` | Sync derived data only (notifications + AIP fields) |
 | `aip LF EG` | Sync for specific country prefixes |
 | `reviews` | Update GA friendliness from airfield.directory reviews |
 | `notifications` | Update notification rules only |
 
 ### aipexport.py — AIP Fetcher
-Fetches AIP data from web or autorouter sources into `airports.db` via `euro_aip.DatabaseStorage`.
+Fetches AIP data from the national AIP sources into `airports.db` via `euro_aip.DatabaseStorage`.
 
 Key flags:
 - `--airac-date YYYY-MM-DD` — target a specific AIRAC cycle (auto-detected if omitted)
 - `--database` — existing DB to use as base
 - `--database-storage` — output DB path
 - `--france-web`, `--uk-web`, `--norway-web` — enable web sources
-- `--autorouter` — enable autorouter source
+- `--germany-aixm` — enable the German source
+- `--autorouter` — autorouter, for a database of your own only (see below)
 
 Sets `storage.airac_date` before `save_model()` so all changes get tagged.
 
@@ -96,7 +96,7 @@ Set via `DatabaseStorage.airac_date` property before saving. NULL for pre-tracki
 CREATE TABLE airac_updates (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     airac_date TEXT NOT NULL,      -- e.g., "2026-02-19"
-    source TEXT NOT NULL,           -- e.g., "france_eaip_html", "autorouter"
+    source TEXT NOT NULL,           -- e.g., "france_eaip_html", "germany_aixm"
     fetched_at TEXT NOT NULL,       -- when the fetch ran
     airports_updated INTEGER,       -- airports processed
     changes_count INTEGER,          -- total field changes
@@ -113,6 +113,22 @@ After `sync_aip_derived()`, `data_update.py` writes `last_airac_date` to:
 - `ga_notifications.db` → `metadata` table (created if missing)
 
 These are informational — derived data is always recomputed from `airports.db`, not incrementally patched.
+
+## Sources
+
+| Country | Source | Notes |
+|---|---|---|
+| France, UK, Norway, Slovenia | HTML eAIP | |
+| Austria | PDF | |
+| Germany | AIXM 5.1 data sets of DFS (`GermanyAIXMSource`) | No hotels, restaurants or transport, no procedures, and not 7 military airfields: those rows are the last ones fetched from autorouter |
+
+**No autorouter on the site.** Its terms now allow personal use only, so nothing that updates `data/` may call it, and
+`data_update.py` has no mode for it. The source stays in `euro_aip`, `aip.py` and `aipexport.py --autorouter` for
+people who build a database for themselves. A country without a source above (Belgium, Netherlands, Italy, ...) keeps
+its last rows until it gets one: `get_data_coverage` shows their age.
+
+**Licence of the German data.** The airport data is CC BY-NC 4.0: DFS is credited on the map, and it can't be used
+commercially. Details in `designs/AIP_WEB_SOURCES.md` of rzflight.
 
 ## Patterns
 
@@ -140,7 +156,8 @@ python tools/aipchange.py --airac 2026-02-19 --field "Customs and immigration"
 
 ## Gotchas
 
-- `data_update.py web` auto-detects the current AIRAC date; autorouter always fetches latest available
+- `data_update.py web` auto-detects the current AIRAC date; Germany only serves the edition in force, so `--airac-date` can't bring back a past one
+- `airac_updates` lists every source an airport ever had, so `autorouter` still appears there for airports with old rows: it doesn't mean it was called
 - `--changed` mode in `build_ga_notifications.py` compares AIP text hashes — much faster than full rebuild
 - `--aip-only` in `build_ga_friendliness.py` skips review processing (seconds vs minutes)
 - Existing historical `_changes` rows have `airac_date = NULL` (pre-tracking)
