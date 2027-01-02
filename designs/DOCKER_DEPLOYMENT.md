@@ -7,7 +7,7 @@ This document describes the Docker deployment setup for the Euro AIP application
 **Services:**
 - **Web Server**: FastAPI application (port 8000)
 - **MCP Server**: Model Context Protocol server for LLM integration
-- **ChromaDB**: Vector database for RAG (port 8001, localhost-only)
+- **ChromaDB**: Vector database of the country rules feature (port 8001, localhost-only). Not started by default: `docker compose --profile rules up -d`, see `AGENT_RAG.md`. All ChromaDB and vector DB steps below only apply with it
 
 ---
 
@@ -53,7 +53,7 @@ nano .env
 
 **Required in `.env`:**
 ```bash
-OPENAI_API_KEY=your-openai-api-key-here
+ANTHROPIC_API_KEY=your-anthropic-api-key-here
 ENVIRONMENT=production  # or 'development'
 
 # Auth (shared with other flyfun services for SSO)
@@ -62,8 +62,10 @@ GOOGLE_CLIENT_ID=your-google-client-id
 GOOGLE_CLIENT_SECRET=your-google-client-secret
 DATABASE_URL=mysql+pymysql://user:pass@shared-mysql:3306/flyfun  # Shared DB
 
-# ChromaDB authentication
-CHROMADB_AUTH_TOKEN=your-chromadb-auth-token  # Required for ChromaDB auth
+# Country rules (off by default)
+# RULES_ENABLED=1
+# OPENAI_API_KEY=...        # embeddings
+# CHROMADB_AUTH_TOKEN=...
 ```
 
 **Note:** `JWT_SECRET` must be the same across all flyfun services for cross-subdomain SSO to work. See `AUTH_USAGE.md` for details.
@@ -115,7 +117,7 @@ docker-compose ps
 docker-compose logs -f
 ```
 
-### 7. Build Vector Database
+### 7. Build Vector Database (only with `RULES_ENABLED`)
 
 After starting services, build the RAG vector database:
 

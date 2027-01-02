@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, Mapping
 
 from shared.airport_tools import (
+    RULES_TOOL_NAMES,
     ToolSpec,
     get_shared_tool_specs,
 )
@@ -33,6 +34,8 @@ class AviationToolClient:
 
     def __init__(self, tool_context: ToolContext):
         specs = get_shared_tool_specs()
+        if tool_context.rules_manager is None:  # RULES_ENABLED is off
+            specs = {name: spec for name, spec in specs.items() if name not in RULES_TOOL_NAMES}
         self._context = tool_context
         self._tools: Mapping[str, AviationTool] = {
             name: AviationTool(

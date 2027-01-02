@@ -29,6 +29,9 @@ python tools/data_update.py web
 
 This fetches AIP from web sources and syncs derived data (notifications + AIP fields in ga_persona.db).
 
+Complex notification texts are parsed by Claude Haiku (`ANTHROPIC_API_KEY`, from `.env.secrets`). If the key is missing or a
+call fails, the notification step ends with an error and keeps the previous rows: fix it, then rerun `python tools/data_update.py aip`.
+
 To fetch a specific AIRAC cycle (e.g., when catching up on multiple cycles), pass `--airac-date` to the underlying aipexport.py. The data_update.py wrapper doesn't support this directly, so run aipexport.py manually:
 ```
 python tools/aipexport.py --database data/airports.db --france-web --uk-web --norway-web --database-storage data/airports.db -c cache --airac-date YYYY-MM-DD

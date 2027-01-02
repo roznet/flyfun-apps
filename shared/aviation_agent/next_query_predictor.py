@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from shared.airport_tools import RULES_TOOL_NAMES
+
 from .planning import AviationPlan
 
 if TYPE_CHECKING:
@@ -138,7 +140,8 @@ class NextQueryPredictor:
     def __init__(
         self,
         rules_json_path: Optional[Path] = None,
-        config: Optional["NextQueryPredictionConfig"] = None
+        config: Optional["NextQueryPredictionConfig"] = None,
+        rules_enabled: bool = True,
     ):
         """
         Initialize predictor with rule-based templates.
@@ -146,7 +149,9 @@ class NextQueryPredictor:
         Args:
             rules_json_path: Optional path to rules.json for loading actual rule questions
             config: Optional NextQueryPredictionConfig with templates. If not provided, uses hard-coded defaults.
+            rules_enabled: False drops the suggestions that need a rules tool.
         """
+        self.rules_enabled = rules_enabled
         self.rules_by_category: Dict[str, List[str]] = {}
         self.rules_by_country: Dict[str, List[str]] = {}
         self.config = config
@@ -292,6 +297,9 @@ class NextQueryPredictor:
             suggestions.extend(self._airport_details_suggestions(context))
         elif context.tool_used in [ToolName.ANSWER_RULES_QUESTION, ToolName.BROWSE_RULES, ToolName.COMPARE_RULES_BETWEEN_COUNTRIES]:
             suggestions.extend(self._rules_tool_suggestions(context))
+
+        if not self.rules_enabled:
+            suggestions = [s for s in suggestions if s.tool_name not in RULES_TOOL_NAMES]
 
         # Rank and return top suggestions
         ranked = self._rank_suggestions(suggestions)

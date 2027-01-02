@@ -1035,7 +1035,8 @@ class Application {
     if (airportContent) airportContent.style.display = 'flex';
     if (noSelection) noSelection.style.display = 'none';
 
-    // Switch to Rules tab
+    // Switch to Rules tab (hidden until the chat sends rules)
+    document.getElementById('rules-tab-item')?.classList.remove('d-none');
     const rulesTab = document.getElementById('rules-tab');
     if (rulesTab) {
       rulesTab.click();

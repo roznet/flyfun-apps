@@ -3,8 +3,8 @@
   "name": "default",
   "description": "Default GA notification agent configuration for extracting structured notification rules from AIP text",
   "llm": {
-    "model": "gpt-4o-mini",
-    "temperature": 0.0
+    "model": "claude-haiku-5-5",
+    "effort": "medium"
   },
   "parsing": {
     "use_llm_fallback": true,

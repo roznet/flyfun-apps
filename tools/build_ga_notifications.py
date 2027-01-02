@@ -32,17 +32,19 @@ Usage:
 
 Configuration:
     Uses configs/ga_notification_agent/default.json for behavior settings.
-    Set OPENAI_API_KEY environment variable for LLM fallback on complex rules.
+    ANTHROPIC_API_KEY (from .env.secrets or the environment) is needed for the LLM fallback on complex rules.
 """
 
 import argparse
 import logging
+import os
 import sys
 from pathlib import Path
 
 # Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from shared.env_loader import load_component_env
 from shared.ga_notification_agent import NotificationParser
 from shared.ga_notification_agent.batch_processor import NotificationBatchProcessor
 from shared.ga_notification_agent.config import get_notification_config
@@ -200,6 +202,12 @@ def main() -> int:
         config.parsing.use_llm_fallback = False
     if args.llm_model:
         config.llm.model = args.llm_model
+
+    if config.parsing.use_llm_fallback and not args.dry_run:
+        load_component_env(Path(__file__).parent.parent)
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            logger.error("ANTHROPIC_API_KEY is not set: complex texts need the LLM. Use --no-llm for regex only.")
+            return 1
 
     # Determine processing mode
     if args.force:

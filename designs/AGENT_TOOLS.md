@@ -50,6 +50,8 @@ See `AIP_FIELD_TOOLS_DESIGN.md` for full details.
 
 ### Rules Tools
 
+Off by default: needs `RULES_ENABLED=1` (see `AGENT_RAG.md`). The MCP server never offers them.
+
 | Tool | Required Args | Optional Args | Returns |
 |------|--------------|---------------|---------|
 | `answer_rules_question` | `country_code`, `question` | `tags`, `use_rag` | Answer with citations |

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
@@ -8,6 +9,8 @@ from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel, Field
+
+from shared.airport_tools import RULES_TOOL_NAMES
 
 from .llm_factory import with_tool_structured_output
 from .tools import AviationTool, render_tool_catalog
@@ -71,6 +74,29 @@ def _build_planner_prompt_messages(
     return prompt_messages
 
 
+def _has_rules_tools(tools: Sequence[AviationTool]) -> bool:
+    return any(t.name in RULES_TOOL_NAMES for t in tools)
+
+
+def _example_tool(example: Dict[str, Any]) -> Optional[str]:
+    """The tool a few-shot example selects (its answer is a plan written as JSON)."""
+    return json.loads(example["answer"]).get("selected_tool")
+
+
+def select_rules_sections(prompt: str, *, rules_enabled: bool) -> str:
+    """Keep the `<!-- rules:on -->` or the `<!-- rules:off -->` blocks of a prompt, drop the others.
+
+    Each block ends with `<!-- rules:end -->`.
+    """
+    kept = "on" if rules_enabled else "off"
+    return re.sub(
+        r"<!-- rules:(on|off) -->\n(.*?)<!-- rules:end -->\n",
+        lambda m: m.group(2) if m.group(1) == kept else "",
+        prompt,
+        flags=re.DOTALL,
+    )
+
+
 def build_planner_runnable(
     llm: Runnable,
     tools: Sequence[AviationTool],
@@ -101,10 +127,16 @@ def build_planner_runnable(
         from .config import get_settings, get_behavior_config
         settings = get_settings()
         behavior_config = get_behavior_config(settings.agent_config_name)
-        system_prompt = behavior_config.load_prompt("planner")
+        system_prompt = select_rules_sections(
+            behavior_config.load_prompt("planner"), rules_enabled=_has_rules_tools(tools)
+        )
         
         # Load examples and convert to LangChain messages
-        examples = behavior_config.load_examples("planner")
+        tool_names = {t.name for t in tools}
+        examples = [
+            ex for ex in behavior_config.load_examples("planner")
+            if _example_tool(ex) in tool_names
+        ]
         example_messages = _convert_examples_to_messages(examples)
     
     # Ensure system_prompt is not None (should always be set by now)

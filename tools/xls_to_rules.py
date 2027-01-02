@@ -380,15 +380,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--defs", required=False, help="Definitions Excel path (Raw Question, Question, Category, Tags). Required if --add or --sync-defs is used.")
     p.add_argument("--append", action="store_true", help="Append into existing rules.json if present")
     p.add_argument("--add", action="append", nargs=2, metavar=("CC","XLSX"),
-                   help="Add Excel file for country code CC (ISO-2), can be repeated. If omitted, only rebuilds RAG from existing rules.json")
+                   help="Add Excel file for country code CC (ISO-2), can be repeated. If omitted, rules.json is left as is (with --build-rag: rebuilds the vector DB from it)")
     p.add_argument("--sync-defs", action="store_true",
                    help="Sync tags and category from definitions file to existing rules.json (updates even if already set)")
     
     # RAG vector database options
-    p.add_argument("--build-rag", action="store_true", default=True,
-                   help="Build vector database for RAG retrieval (default: True)")
+    p.add_argument("--build-rag", action="store_true", default=False,
+                   help="Build vector database for RAG retrieval (needs OPENAI_API_KEY with credit; default: off, like RULES_ENABLED)")
     p.add_argument("--no-rag", action="store_false", dest="build_rag",
-                   help="Skip vector database build")
+                   help="Skip vector database build (the default)")
     p.add_argument("--vector-db-path", default=None,
                    help="Path for vector database (local mode). Defaults to cache/rules_vector_db or VECTOR_DB_PATH env var")
     p.add_argument("--vector-db-url", default=None,

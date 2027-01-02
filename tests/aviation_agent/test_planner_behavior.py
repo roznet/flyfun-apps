@@ -24,10 +24,9 @@ from typing import Any, Dict
 import pytest
 from langchain_core.messages import HumanMessage
 
-from shared.aviation_agent.llm_factory import create_llm_from_config
 from shared.aviation_agent.planning import build_planner_runnable
 from shared.aviation_agent.tools import AviationToolClient
-from tests.aviation_agent.test_utils import load_test_cases, normalize_expected, match_tool_and_args
+from tests.aviation_agent.test_utils import live_llm, load_test_cases, normalize_expected, match_tool_and_args
 
 
 # Global list to collect test results for CSV export
@@ -45,12 +44,7 @@ def live_planner_llm():
     if not _should_run_behavior_tests():
         pytest.skip("Behavioral tests require RUN_PLANNER_BEHAVIOR_TESTS=1")
 
-    from shared.aviation_agent.config import get_behavior_config
-    config_name = os.getenv("AVIATION_AGENT_CONFIG", "default")
-    behavior_config = get_behavior_config(config_name)
-
-    # Same construction as production (provider, thinking, effort, ...)
-    return create_llm_from_config(behavior_config.llms.planner, role="planner", config_name=config_name)
+    return live_llm("planner")
 
 
 @pytest.fixture(scope="session")

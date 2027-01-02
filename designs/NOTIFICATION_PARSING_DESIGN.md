@@ -26,7 +26,7 @@ The GA Notification Agent extracts structured notification requirements (PPR, cu
 │   │                    │                                                     │
 │   │  1. Regex patterns │  Fast, high confidence for simple cases            │
 │   │  2. Complexity check│  Detect when LLM needed                           │
-│   │  3. LLM fallback   │  OpenAI API for complex rules                      │
+│   │  3. LLM fallback   │  Claude API for complex rules                      │
 │   └────────┬───────────┘                                                     │
 │            │                                                                 │
 │            ▼                                                                 │
@@ -83,8 +83,8 @@ Following the same pattern as `aviation_agent`, configuration is split:
   "version": "1.0",
   "name": "default",
   "llm": {
-    "model": "gpt-4o-mini",
-    "temperature": 0.0
+    "model": "claude-haiku-5-5",
+    "effort": "medium"
   },
   "parsing": {
     "use_llm_fallback": true,
@@ -106,7 +106,7 @@ Following the same pattern as `aviation_agent`, configuration is split:
 
 | Variable | Description |
 |----------|-------------|
-| `OPENAI_API_KEY` | API key for LLM fallback |
+| `ANTHROPIC_API_KEY` | API key for LLM fallback (the tool loads `.env` and `.env.secrets`) |
 | `GA_NOTIFICATIONS_DB` | Path to output database |
 | `AIRPORTS_DB` | Path to source AIP database |
 
@@ -141,19 +141,23 @@ If complexity score > threshold (default: 2), proceed to LLM.
 
 ### Stage 3: LLM Fallback
 
-For complex cases, use OpenAI structured output:
+For complex cases, use Claude structured output:
 
 ```python
-response = client.beta.chat.completions.parse(
-    model="gpt-4o-mini",
-    messages=[
-        {"role": "system", "content": system_prompt},  # From config
-        {"role": "user", "content": f"Airport: {icao}\nText: {text}"}
-    ],
-    response_format=ExtractedRules,  # Pydantic model
-    temperature=0,
+response = client.messages.parse(
+    model="claude-haiku-5-5",
+    max_tokens=8192,
+    system=system_prompt,  # From config
+    messages=[{"role": "user", "content": f"Airport: {icao}\nText: {text}"}],
+    output_config={"effort": "medium"},
+    output_format=ExtractedRules,  # Pydantic model
 )
 ```
+
+**When the LLM is needed but unavailable** (no key, API error, unusable answer), the parser raises `NotificationLLMError`
+instead of returning the partial regex result. The batch counts the airport as failed and keeps its previous row, whose
+text still differs from the AIP, so the next `--changed` run retries it. `build_ga_notifications.py` refuses to start
+without `ANTHROPIC_API_KEY` unless `--no-llm` is given.
 
 ## Data Models
 

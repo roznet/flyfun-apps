@@ -126,7 +126,6 @@ class GAFriendlinessBuilder:
             self._extractor = ReviewExtractor(
                 ontology=self.ontology,
                 llm_model=self.settings.llm_model,
-                llm_temperature=self.settings.llm_temperature,
                 api_key=self.settings.llm_api_key,
                 max_retries=self.settings.llm_max_retries,
                 mock_llm=self.settings.use_mock_llm,
@@ -139,7 +138,6 @@ class GAFriendlinessBuilder:
         if self._summarizer is None and HAS_REVIEW_AGENT:
             self._summarizer = SummaryGenerator(
                 llm_model=self.settings.llm_model,
-                llm_temperature=self.settings.llm_temperature + 0.3,  # Slightly higher
                 api_key=self.settings.llm_api_key,
                 mock_llm=self.settings.use_mock_llm,
             )

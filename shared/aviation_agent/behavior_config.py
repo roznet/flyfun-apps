@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 class LLMConfig(BaseModel):
-    provider: str = "openai"  # "openai", "anthropic", "google"
+    provider: str = "anthropic"  # "openai", "anthropic", "google"
     model: Optional[str] = None
     # None = provider default. Ignored for Anthropic (current Claude models reject it).
     temperature: Optional[float] = Field(default=0.0, ge=0.0, le=2.0)
@@ -324,7 +324,7 @@ class AgentBehaviorConfig(BaseModel):
             llms=LLMsConfig(
                 planner=LLMConfig(model=None, temperature=0.0, streaming=False),
                 formatter=LLMConfig(model=None, temperature=0.0, streaming=True),
-                router=LLMConfig(model="gpt-4o-mini", temperature=0.0, streaming=False),
+                router=LLMConfig(model="claude-haiku-5-5", temperature=0.0, streaming=False),
                 rules=None,  # Uses formatter
             ),
             routing=RoutingConfig(enabled=False),  # Deprecated - routing is no longer used

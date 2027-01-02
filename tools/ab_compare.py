@@ -8,9 +8,9 @@ and uses a judge LLM to compare them on accuracy, completeness, clarity,
 and helpfulness.
 
 Usage:
-  python tools/ab_compare.py --configs default anthropic --query "Find airports near Paris with AVGAS"
-  python tools/ab_compare.py --configs default anthropic --queries queries.txt
-  python tools/ab_compare.py --configs default anthropic --query "VFR rules in France" --judge openai
+  python tools/ab_compare.py --configs openai anthropic --query "Find airports near Paris with AVGAS"
+  python tools/ab_compare.py --configs openai anthropic --queries queries.txt
+  python tools/ab_compare.py --configs openai anthropic --query "Airports near Lyon with a restaurant" --judge openai
 
 Requires:
   - API keys set for each provider being tested
@@ -88,7 +88,7 @@ async def run_agent_query(query: str, config_name: str) -> str:
     """Run a full agent query and return the final answer text."""
     settings = AviationAgentSettings(
         enabled=True,
-        agent_config_name=config_name,
+        AVIATION_AGENT_CONFIG=config_name,  # by alias, or the environment wins
     )
     graph = build_agent(settings=settings)
     messages = [HumanMessage(content=query)]
@@ -117,14 +117,14 @@ def load_judge_prompt() -> str:
     return prompt_path.read_text(encoding="utf-8")
 
 
-def create_judge_llm(provider: str = "openai", model: Optional[str] = None):
+def create_judge_llm(provider: str = "anthropic", model: Optional[str] = None):
     """Create the judge LLM."""
     default_models = {
         "openai": "gpt-4o-mini",
-        "anthropic": "claude-sonnet-4-5-20250929",
+        "anthropic": "claude-sonnet-5-5",
         "google": "gemini-2.0-flash",
     }
-    model = model or default_models.get(provider, "gpt-4o-mini")
+    model = model or default_models[provider]
 
     return _resolve_llm(
         None, model, role="judge",
@@ -150,7 +150,7 @@ def judge_answers(
 
     try:
         response = judge_llm.invoke([HumanMessage(content=prompt)])
-        content = response.content if hasattr(response, "content") else str(response)
+        content = response.text
 
         # Extract JSON from response (may be wrapped in markdown code block)
         json_str = content
@@ -249,9 +249,9 @@ def create_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  %(prog)s --configs default anthropic --query "Find airports near Paris with AVGAS"
-  %(prog)s --configs default anthropic --queries queries.txt
-  %(prog)s --configs default anthropic --query "VFR rules in France" --judge openai
+  %(prog)s --configs openai anthropic --query "Find airports near Paris with AVGAS"
+  %(prog)s --configs openai anthropic --queries queries.txt
+  %(prog)s --configs openai anthropic --query "Airports near Lyon with a restaurant" --judge openai
 """,
     )
     parser.add_argument(
@@ -270,9 +270,9 @@ Examples:
     )
 
     parser.add_argument(
-        "--judge", type=str, default="openai",
+        "--judge", type=str, default="anthropic",
         choices=["openai", "anthropic", "google"],
-        help="Judge LLM provider (default: openai)",
+        help="Judge LLM provider (default: anthropic)",
     )
     parser.add_argument(
         "--judge-model", type=str, default=None,

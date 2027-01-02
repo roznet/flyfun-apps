@@ -35,7 +35,7 @@ class NotificationScorer:
         self,
         parser: Optional[NotificationParser] = None,
         use_llm_fallback: bool = False,
-        llm_model: str = "gpt-4o-mini",
+        llm_model: Optional[str] = None,
         llm_api_key: Optional[str] = None,
     ):
         """
@@ -44,8 +44,8 @@ class NotificationScorer:
         Args:
             parser: NotificationParser instance (creates default if not provided)
             use_llm_fallback: Whether to use LLM for complex cases
-            llm_model: OpenAI model to use for LLM extraction
-            llm_api_key: OpenAI API key (defaults to OPENAI_API_KEY env var)
+            llm_model: Claude model to use for LLM extraction (default: from config)
+            llm_api_key: Anthropic API key (defaults to ANTHROPIC_API_KEY env var)
         """
         self.parser = parser or NotificationParser(
             use_llm_fallback=use_llm_fallback,

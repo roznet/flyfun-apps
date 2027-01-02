@@ -13,6 +13,9 @@ from shared.tool_context import ToolContext
 
 logger = logging.getLogger(__name__)
 
+# Behavior config used when AVIATION_AGENT_CONFIG is unset or names a missing file
+DEFAULT_AGENT_CONFIG = "anthropic"
+
 
 # Use CONFIGS_DIR env var if set (for Docker), otherwise derive from file location
 PROJECT_ROOT = Path(os.environ.get("PROJECT_ROOT", Path(__file__).resolve().parents[2]))
@@ -165,7 +168,7 @@ class AviationAgentSettings(BaseSettings):
 
     # Which behavior config to load
     agent_config_name: Optional[str] = Field(
-        default="default",
+        default=DEFAULT_AGENT_CONFIG,
         description="Name of agent behavior config file (without .json). Loads from configs/aviation_agent/",
         alias="AVIATION_AGENT_CONFIG",
     )
@@ -211,7 +214,7 @@ class AviationAgentSettings(BaseSettings):
         to ensure we create separate contexts for different configs.
         
         Args:
-            load_rules: Load rules manager (default: True)
+            load_rules: Load rules manager (default: True). Needs RULES_ENABLED too.
             load_notifications: Load notification service (default: True)
             load_ga_friendliness: Load GA friendliness service (default: True)
         """
@@ -258,7 +261,7 @@ def get_settings() -> AviationAgentSettings:
 
 
 @lru_cache(maxsize=10)  # Cache multiple configs by config name
-def get_behavior_config(config_name: str = "default") -> "AgentBehaviorConfig":
+def get_behavior_config(config_name: str = DEFAULT_AGENT_CONFIG) -> "AgentBehaviorConfig":
     """
     Load agent behavior configuration from config directory.
     
@@ -280,10 +283,10 @@ def get_behavior_config(config_name: str = "default") -> "AgentBehaviorConfig":
         return config
 
     # Fall back to default if specified config doesn't exist
-    if config_name != "default":
-        default_file = config_dir / "default.json"
+    if config_name != DEFAULT_AGENT_CONFIG:
+        default_file = config_dir / f"{DEFAULT_AGENT_CONFIG}.json"
         if default_file.exists():
-            logger.warning(f"Config '{config_name}' not found, using 'default'")
+            logger.warning(f"Config '{config_name}' not found, using '{DEFAULT_AGENT_CONFIG}'")
             config = AgentBehaviorConfig.from_file(default_file)
             config._config_dir = config_dir
             return config

@@ -14,7 +14,7 @@ Options:
     --resume              Resume from last successful ICAO
     --cache-dir           Cache directory for downloads
     --force-refresh       Force refresh of cached data
-    --llm-model           LLM model to use (default: gpt-4o-mini)
+    --llm-model           LLM model to use (default: claude-haiku-5-5)
     --mock-llm            Use mock LLM (no API calls)
     --failure-mode        How to handle failures: continue, fail_fast, skip
     --verbose, -v         Verbose output
@@ -31,6 +31,7 @@ from pathlib import Path
 # Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from shared.env_loader import load_component_env
 from shared.ga_friendliness import (
     GAFriendlinessSettings,
     get_settings,
@@ -143,7 +144,7 @@ def parse_args() -> argparse.Namespace:
     proc_group.add_argument(
         "--use-llm-notifications",
         action="store_true",
-        help="Use LLM (OpenAI) for complex notification rules",
+        help="Use LLM (Claude) for complex notification rules",
     )
     proc_group.add_argument(
         "--aip-only",
@@ -156,8 +157,8 @@ def parse_args() -> argparse.Namespace:
     llm_group.add_argument(
         "--llm-model",
         type=str,
-        default="gpt-4o-mini",
-        help="LLM model to use (default: gpt-4o-mini)",
+        default="claude-haiku-5-5",
+        help="LLM model to use (default: claude-haiku-5-5)",
     )
     llm_group.add_argument(
         "--mock-llm",
@@ -167,7 +168,7 @@ def parse_args() -> argparse.Namespace:
     llm_group.add_argument(
         "--api-key",
         type=str,
-        help="OpenAI API key (defaults to OPENAI_API_KEY env var)",
+        help="Anthropic API key (defaults to ANTHROPIC_API_KEY env var)",
     )
     
     # Failure handling
@@ -262,6 +263,7 @@ def create_source(args: argparse.Namespace) -> "ReviewSource":
 def main() -> int:
     """Main entry point."""
     args = parse_args()
+    load_component_env(Path(__file__).parent.parent)  # ANTHROPIC_API_KEY
     
     if args.verbose:
         logging.getLogger().setLevel(logging.DEBUG)

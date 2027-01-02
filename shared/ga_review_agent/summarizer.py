@@ -17,6 +17,8 @@ from shared.ga_friendliness.models import (
     ReviewExtraction,
 )
 
+from .llm import DEFAULT_LLM_MODEL, create_review_llm
+
 logger = logging.getLogger(__name__)
 
 
@@ -51,8 +53,7 @@ class SummaryGenerator(SummaryGeneratorInterface):
 
     def __init__(
         self,
-        llm_model: str = "gpt-4o-mini",
-        llm_temperature: float = 0.3,  # Slightly higher for more natural text
+        llm_model: str = DEFAULT_LLM_MODEL,
         api_key: Optional[str] = None,
         mock_llm: bool = False,
     ):
@@ -61,12 +62,10 @@ class SummaryGenerator(SummaryGeneratorInterface):
         
         Args:
             llm_model: LLM model name
-            llm_temperature: LLM temperature
-            api_key: OpenAI API key (uses env var if not provided)
+            api_key: Anthropic API key (uses ANTHROPIC_API_KEY if not provided)
             mock_llm: If True, use mock LLM for testing
         """
         self.llm_model = llm_model
-        self.llm_temperature = llm_temperature
         self.api_key = api_key
         self.mock_llm = mock_llm
         
@@ -84,30 +83,12 @@ class SummaryGenerator(SummaryGeneratorInterface):
 
     def _init_chain(self) -> None:
         """Initialize LangChain chain."""
-        try:
-            from langchain_core.prompts import ChatPromptTemplate
-            from langchain_openai import ChatOpenAI
-            
-            # Create LLM
-            llm_kwargs: Dict[str, Any] = {
-                "model": self.llm_model,
-                "temperature": self.llm_temperature,
-            }
-            if self.api_key:
-                llm_kwargs["api_key"] = self.api_key
-            
-            self._llm = ChatOpenAI(**llm_kwargs)
-            
-            # Create prompt template
-            self._prompt = ChatPromptTemplate.from_template(SUMMARY_PROMPT_TEMPLATE)
-            
-            # Create chain
-            self._chain = self._prompt | self._llm
-            
-        except ImportError as e:
-            raise ReviewExtractionError(
-                f"LangChain not available. Install with: pip install langchain-openai. Error: {e}"
-            )
+        from langchain_core.prompts import ChatPromptTemplate
+
+        self._llm = create_review_llm(self.llm_model, self.api_key)
+
+        self._prompt = ChatPromptTemplate.from_template(SUMMARY_PROMPT_TEMPLATE)
+        self._chain = self._prompt | self._llm
 
     def _build_tags_summary(self, extractions: List[ReviewExtraction]) -> str:
         """Build summary of tags for prompt."""
@@ -235,7 +216,7 @@ class SummaryGenerator(SummaryGeneratorInterface):
                 "avg_rating": f"{avg_rating:.1f}" if avg_rating else "N/A",
             })
             
-            content = response.content if hasattr(response, "content") else str(response)
+            content = response.text  # text blocks only, not the thinking ones
             
             # Track token usage
             if hasattr(response, "usage_metadata"):

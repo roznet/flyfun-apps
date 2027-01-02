@@ -6,10 +6,10 @@ Makes real LLM calls (a few cents per question). Prints the streamed answer and
 the token/cost dict that the chat endpoint logs to chat_usage / cost_ledger.
 
     python tools/agent_live_smoke.py                       # anthropic config, 2 default questions
-    python tools/agent_live_smoke.py --config default "Airports near Lyon with customs"
+    python tools/agent_live_smoke.py --config openai "Airports near Lyon with customs"
 
 Keys come from web/server/.env(.secrets) like the server (ANTHROPIC_API_KEY for the
-Claude config; OPENAI_API_KEY is still needed for rules-RAG embeddings).
+Claude config).
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT))
 
 DEFAULT_QUESTIONS = [
     "Tell me about EGTF",
-    "Do I need to file a flight plan to fly VFR from the UK to France?",
+    "Find airports with AVGAS between EGTF and LFMD",
 ]
 
 

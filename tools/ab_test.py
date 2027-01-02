@@ -4,13 +4,13 @@
 A/B test runner for planner behavior across model providers.
 
 Runs planner test cases from fixtures/planner_test_cases.json against multiple
-config profiles (e.g., default/openai, anthropic, gemini) and produces a
+config profiles (e.g., anthropic, openai, gemini) and produces a
 comparison table and optional CSV output.
 
 Usage:
-  python tools/ab_test.py --configs default anthropic gemini
-  python tools/ab_test.py --configs default anthropic --cases 5
-  python tools/ab_test.py --configs default anthropic --output results/comparison.csv
+  python tools/ab_test.py --configs openai anthropic gemini
+  python tools/ab_test.py --configs openai anthropic --cases 5
+  python tools/ab_test.py --configs openai anthropic --output results/comparison.csv
 
 Requires:
   - API keys set for each provider (OPENAI_API_KEY, ANTHROPIC_API_KEY, GOOGLE_API_KEY)
@@ -288,9 +288,9 @@ def create_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  %(prog)s --configs default anthropic
-  %(prog)s --configs default anthropic gemini --cases 5
-  %(prog)s --configs default anthropic --output results/comparison.csv
+  %(prog)s --configs openai anthropic
+  %(prog)s --configs openai anthropic gemini --cases 5
+  %(prog)s --configs openai anthropic --output results/comparison.csv
 """,
     )
     parser.add_argument(

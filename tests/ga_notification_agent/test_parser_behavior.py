@@ -4,7 +4,7 @@ Behavioral tests for the GA notification agent parser.
 These tests verify that the parser correctly extracts notification rules
 from AIP text. Tests are split into:
 - Regex-only tests: Run without LLM, test simple patterns
-- LLM tests: Require OPENAI_API_KEY, test complex patterns
+- LLM tests: Require ANTHROPIC_API_KEY, test complex patterns
 
 Run with:
     pytest tests/ga_notification_agent/                    # Regex-only tests
@@ -62,9 +62,9 @@ def llm_parser():
     if not _should_run_llm_tests():
         pytest.skip("LLM tests require RUN_PARSER_LLM_TESTS=1")
 
-    api_key = os.getenv("OPENAI_API_KEY")
+    api_key = os.getenv("ANTHROPIC_API_KEY")
     if not api_key:
-        pytest.skip("OPENAI_API_KEY not set")
+        pytest.skip("ANTHROPIC_API_KEY not set")
 
     return NotificationParser(use_llm_fallback=True)
 
@@ -237,7 +237,7 @@ class TestParserConfig:
         """Test that config loads without errors."""
         config = get_notification_config()
         assert config is not None
-        assert config.llm.model == "gpt-4o-mini"
+        assert config.llm.model == "claude-haiku-5-5"
         assert config.parsing.use_llm_fallback is True
 
     def test_parser_uses_config(self):
@@ -251,7 +251,7 @@ class TestParserConfig:
         """Test that parser parameters override config."""
         parser = NotificationParser(
             use_llm_fallback=False,
-            llm_model="gpt-4o",
+            llm_model="claude-sonnet-5-5",
         )
         assert parser.use_llm_fallback is False
-        assert parser.llm_model == "gpt-4o"
+        assert parser.llm_model == "claude-sonnet-5-5"

@@ -175,7 +175,7 @@ The planner selects the appropriate tool based on user query. No routing layer.
 
 ### External
 - `shared/airport_tools.py` - Tool manifest
-- `configs/aviation_agent/default.json` - Config schema
+- `configs/aviation_agent/anthropic.json` - Config schema
 - `web/server/api/aviation_agent_chat.py` - FastAPI endpoint
 
 ## Design Documents

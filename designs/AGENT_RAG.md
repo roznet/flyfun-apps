@@ -2,6 +2,19 @@
 
 > Rules RAG, query router, country extraction, and comparison system.
 
+**Status: off by default since January 2027.** The answers were never good enough, and the embeddings need an OpenAI
+key with credit. The code is kept to work on it again. One switch, `RULES_ENABLED` (`ToolContextSettings.rules_enabled`):
+
+- **Off:** `ToolContext` has no `rules_manager`, so nothing of ChromaDB, the embeddings or the question matcher is
+  loaded, `AviationToolClient` leaves out the tools in `RULES_TOOL_NAMES`, the planner prompt keeps its
+  `<!-- rules:off -->` block instead of the `<!-- rules:on -->` one, and the rules examples, suggestions and quick action
+  are dropped. `/api/rules` still answers: it only reads `rules.json`. The web Rules tab stays hidden until the chat
+  sends `show_rules`.
+- **On:** set `RULES_ENABLED=1` and an `OPENAI_API_KEY` with credit, start ChromaDB with
+  `docker compose --profile rules up -d`, and build the vector DB with `python tools/xls_to_rules.py --out data/rules.json --build-rag`.
+  Without a vector DB the question matcher still works: it uses the configured chat provider, not OpenAI.
+- **Tests:** the rules tests are skipped while it is off. Run them with `RULES_ENABLED=1 python -m pytest tests/aviation_agent`.
+
 ## Quick Reference
 
 | File | Purpose |

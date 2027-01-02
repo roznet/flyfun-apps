@@ -15,10 +15,10 @@ from typing import Any, Dict, List
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
-from langchain_openai import ChatOpenAI
 
 from shared.aviation_agent.planning import build_planner_runnable
 from shared.aviation_agent.tools import AviationToolClient
+from tests.aviation_agent.test_utils import live_llm
 
 
 def _should_run_behavior_tests() -> bool:
@@ -32,12 +32,7 @@ def live_planner_llm():
     if not _should_run_behavior_tests():
         pytest.skip("Behavioral tests require RUN_PLANNER_BEHAVIOR_TESTS=1")
 
-    model = os.getenv("AVIATION_AGENT_PLANNER_MODEL", "gpt-4o-mini")
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        pytest.skip("OPENAI_API_KEY not set")
-
-    return ChatOpenAI(model=model, temperature=0, api_key=api_key)
+    return live_llm("planner")
 
 
 @pytest.fixture(scope="module")

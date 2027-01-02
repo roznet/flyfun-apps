@@ -49,7 +49,7 @@ For detailed instructions on each agent, see:
 | Airport details | `get_airport_details` | `icao_code` |
 | Country search | `search_airports` | `query`, `filters` |
 | Notification requirements | `get_notification_for_airport` | `icao`, `day_of_week` |
-| Rules question (ONE country) | `answer_rules_question` | `country_code`, `question`, `tags` |
+| *With `RULES_ENABLED=1` only:* rules question (ONE country) | `answer_rules_question` | `country_code`, `question`, `tags` |
 | Rules browsing (list all) | `browse_rules` | `country_code`, `tags`, `offset`, `limit` |
 | Rules comparison (2+ countries) | `compare_rules_between_countries` | `countries`, `tags`, `category` |
 

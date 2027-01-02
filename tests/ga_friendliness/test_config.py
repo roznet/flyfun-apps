@@ -26,8 +26,7 @@ class TestGAFriendlinessSettings:
     def test_default_settings(self):
         """Test default settings values."""
         settings = get_settings()
-        assert settings.llm_model == "gpt-4o-mini"
-        assert settings.llm_temperature == 0.0
+        assert settings.llm_model == "claude-haiku-5-5"
         assert settings.confidence_threshold == 0.5
         assert settings.batch_size == 50
         assert settings.enable_time_decay is False
@@ -36,11 +35,11 @@ class TestGAFriendlinessSettings:
     def test_override_settings(self):
         """Test overriding settings."""
         settings = get_settings(
-            llm_model="gpt-4o",
+            llm_model="claude-sonnet-5-5",
             confidence_threshold=0.7,
             batch_size=100,
         )
-        assert settings.llm_model == "gpt-4o"
+        assert settings.llm_model == "claude-sonnet-5-5"
         assert settings.confidence_threshold == 0.7
         assert settings.batch_size == 100
 

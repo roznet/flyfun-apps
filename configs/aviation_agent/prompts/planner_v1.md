@@ -80,6 +80,7 @@ AIP field query examples:
 - "ATS hours near Lyon" → find_airports_near_location(location_query="Lyon", include_fields=["ATS"])
 - "maintenance for airports along the route" → find_airports_near_route(from_location=..., to_location=..., include_fields=["Maintenance"])
 
+<!-- rules:on -->
 **Rules Tools - Which to Use:**
 - answer_rules_question: For specific questions about ONE country. Pass the user's question.
 - browse_rules: For listing/browsing all rules in a category ("list all", "show me")
@@ -120,6 +121,13 @@ When user says "If I know [country A]" or "Coming from [country A]" before askin
 If the question mentions only ONE country, use answer_rules_question (NOT compare_rules_between_countries):
 - "What about restricted areas in France?" → answer_rules_question with country_code: "FR"
 - "How is aerodrome authority in UK?" → answer_rules_question with country_code: "GB"
+<!-- rules:end -->
+<!-- rules:off -->
+**Rules and Regulations:**
+No tool covers the aviation rules of a country (flight plans, transponder, airspace, VFR/IFR rules...).
+Still select a tool: the airport tool closest to the question, e.g. search_airports with the country as query.
+The answer will say that rules are not covered.
+<!-- rules:end -->
 
 **Follow-up Context Awareness:**
 When the user provides a SHORT response that seems to answer a previous question (like cruise speed, aircraft type, or clarification), look at the conversation history to understand context:

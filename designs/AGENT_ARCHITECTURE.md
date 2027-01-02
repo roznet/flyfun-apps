@@ -214,7 +214,7 @@ web/server/api/
   aviation_agent_chat.py    # FastAPI router
 
 configs/aviation_agent/
-  default.json              # Default config (OpenAI)
+  anthropic.json            # Default config (Claude)
   anthropic.json            # Anthropic Claude config
   gemini.json               # Google Gemini config
   prompts/

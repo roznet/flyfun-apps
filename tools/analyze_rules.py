@@ -21,12 +21,12 @@ QUESTION IDENTIFICATION:
 
 QUESTION FILTERING (--filter-method):
     When many questions match (e.g., 20+), you can filter to most relevant:
-    - none: Send all matched questions to LLM (default, works well with gpt-4o)
+    - none: Send all matched questions to LLM (default, works well with claude-sonnet-5-5)
     - llm: Ask LLM to pick most relevant questions for the topic
     - rag: Rank questions by embedding similarity to topic text
 
     Note: LLM filtering can be too selective (returning 0 questions for some topics).
-    The "none" approach with a better model (gpt-4o) often gives best results.
+    The "none" approach with a better model (claude-sonnet-5-5) often gives best results.
 
 OUTPUT:
     - Individual files per topic: video_*.md, script_*.txt, video_*.json
@@ -37,10 +37,10 @@ OUTPUT:
 
 USAGE EXAMPLES:
     # Basic: process topics file with no filtering
-    python tools/analyze_rules.py --model gpt-4o video-script --topics-file tmp/questions_europediffs.md
+    python tools/analyze_rules.py --model claude-sonnet-5-5 video-script --topics-file tmp/questions_europediffs.md
 
     # With LLM filtering (picks most relevant questions)
-    python tools/analyze_rules.py --model gpt-4o-mini video-script --topics-file tmp/questions.md --filter-method llm
+    python tools/analyze_rules.py --model claude-haiku-5-5 video-script --topics-file tmp/questions.md --filter-method llm
 
     # Single topic
     python tools/analyze_rules.py video-script "IFR/VFR transition"
@@ -62,8 +62,8 @@ KEY FILES:
     - tmp/runs_to_excel.py: Companion script to compare runs in Excel
 
 DEPENDENCIES:
-    pip install langchain-core langchain-openai pandas openpyxl
-    Environment: OPENAI_API_KEY
+    pip install langchain-core langchain-anthropic pandas openpyxl
+    Environment: ANTHROPIC_API_KEY (and OPENAI_API_KEY with credit for the rag filter: embeddings)
 """
 
 import argparse
@@ -82,9 +82,9 @@ sys.path.insert(0, str(project_root))
 
 try:
     from langchain_core.prompts import ChatPromptTemplate
-    from langchain_openai import ChatOpenAI
+    from langchain_anthropic import ChatAnthropic
 except ImportError:
-    print("This tool requires langchain packages. Try: pip install langchain-core langchain-openai", file=sys.stderr)
+    print("This tool requires langchain packages. Try: pip install langchain-core langchain-anthropic", file=sys.stderr)
     sys.exit(1)
 
 
@@ -613,7 +613,7 @@ Return ONLY the JSON array, no other text.""")
                 "questions": "\n".join(question_list),
                 "max_questions": max_questions
             })
-            content = response.content if hasattr(response, 'content') else str(response)
+            content = response.text if hasattr(response, 'content') else str(response)
 
             # Parse JSON
             if "```json" in content:
@@ -758,7 +758,7 @@ Format your response as JSON:
                 "answers": combined_answers,
                 "max_exceptions": max_exceptions
             })
-            content = response.content if hasattr(response, 'content') else str(response)
+            content = response.text if hasattr(response, 'content') else str(response)
 
             # Parse JSON from response
             # Handle markdown code blocks
@@ -965,7 +965,7 @@ Format as JSON:
                 "differences": combined_diffs,
                 "max_exceptions": max_exceptions
             })
-            content = response.content if hasattr(response, 'content') else str(response)
+            content = response.text if hasattr(response, 'content') else str(response)
 
             # Parse JSON from response
             if "```json" in content:
@@ -1086,7 +1086,7 @@ Be concise and actionable.""")
                 "tags": ", ".join(q.get("tags", [])),
                 "answers": answers_text
             })
-            content = response.content if hasattr(response, 'content') else str(response)
+            content = response.text if hasattr(response, 'content') else str(response)
 
             # Parse sections from response
             sections = {
@@ -1604,8 +1604,8 @@ def main():
                        help="Path to rules.json (default: data/rules.json)")
     parser.add_argument("--vector-db", type=Path, default=None,
                        help="Path to vector DB for RAG (default: cache/rules_vector_db)")
-    parser.add_argument("--model", type=str, default="gpt-4o-mini",
-                       help="LLM model (default: gpt-4o-mini)")
+    parser.add_argument("--model", type=str, default="claude-haiku-5-5",
+                       help="LLM model (default: claude-haiku-5-5)")
     parser.add_argument("--verbose", "-v", action="store_true",
                        help="Verbose output")
 
@@ -1671,9 +1671,9 @@ def main():
         sys.exit(1)
 
     # Check API key
-    api_key = os.getenv("OPENAI_API_KEY")
+    api_key = os.getenv("ANTHROPIC_API_KEY")
     if not api_key:
-        print("Error: OPENAI_API_KEY environment variable required", file=sys.stderr)
+        print("Error: ANTHROPIC_API_KEY environment variable required", file=sys.stderr)
         sys.exit(1)
 
     # Initialize components
@@ -1705,7 +1705,7 @@ def main():
     # Initialize LLM
     llm = None
     if args.command in ("video-script", "cross-country-summary"):
-        llm = ChatOpenAI(model=args.model, temperature=0.0)
+        llm = ChatAnthropic(model=args.model, max_tokens=16000)
         print(f"Using LLM: {args.model}", file=sys.stderr)
 
     print("", file=sys.stderr)

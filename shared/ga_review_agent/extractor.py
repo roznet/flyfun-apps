@@ -18,6 +18,8 @@ from shared.ga_friendliness.models import (
     ReviewExtraction,
 )
 
+from .llm import DEFAULT_LLM_MODEL, create_review_llm
+
 logger = logging.getLogger(__name__)
 
 
@@ -61,8 +63,7 @@ class ReviewExtractor(ReviewExtractorInterface):
     def __init__(
         self,
         ontology: OntologyConfig,
-        llm_model: str = "gpt-4o-mini",
-        llm_temperature: float = 0.0,
+        llm_model: str = DEFAULT_LLM_MODEL,
         api_key: Optional[str] = None,
         max_retries: int = 3,
         mock_llm: bool = False,
@@ -73,14 +74,12 @@ class ReviewExtractor(ReviewExtractorInterface):
         Args:
             ontology: Ontology configuration for validation
             llm_model: LLM model name
-            llm_temperature: LLM temperature (0.0 = deterministic)
-            api_key: OpenAI API key (uses env var if not provided)
+            api_key: Anthropic API key (uses ANTHROPIC_API_KEY if not provided)
             max_retries: Maximum number of retry attempts for LLM calls
             mock_llm: If True, use mock LLM for testing
         """
         self.ontology = ontology
         self.llm_model = llm_model
-        self.llm_temperature = llm_temperature
         self.api_key = api_key
         self.max_retries = max_retries
         self.mock_llm = mock_llm
@@ -110,30 +109,12 @@ class ReviewExtractor(ReviewExtractorInterface):
 
     def _init_chain(self) -> None:
         """Initialize LangChain chain."""
-        try:
-            from langchain_core.prompts import ChatPromptTemplate
-            from langchain_openai import ChatOpenAI
-            
-            # Create LLM
-            llm_kwargs: Dict[str, Any] = {
-                "model": self.llm_model,
-                "temperature": self.llm_temperature,
-            }
-            if self.api_key:
-                llm_kwargs["api_key"] = self.api_key
-            
-            self._llm = ChatOpenAI(**llm_kwargs)
-            
-            # Create prompt template
-            self._prompt = ChatPromptTemplate.from_template(EXTRACTION_PROMPT_TEMPLATE)
-            
-            # Create chain
-            self._chain = self._prompt | self._llm
-            
-        except ImportError as e:
-            raise ReviewExtractionError(
-                f"LangChain not available. Install with: pip install langchain-openai. Error: {e}"
-            )
+        from langchain_core.prompts import ChatPromptTemplate
+
+        self._llm = create_review_llm(self.llm_model, self.api_key, self.max_retries)
+
+        self._prompt = ChatPromptTemplate.from_template(EXTRACTION_PROMPT_TEMPLATE)
+        self._chain = self._prompt | self._llm
 
     def _mock_extract(self, review_text: str) -> Dict[str, Any]:
         """Generate mock extraction for testing."""
@@ -223,7 +204,7 @@ class ReviewExtractor(ReviewExtractorInterface):
             })
             
             # Extract content from AIMessage
-            content = response.content if hasattr(response, "content") else str(response)
+            content = response.text  # text blocks only, not the thinking ones
             
             # Track token usage if available
             if hasattr(response, "usage_metadata"):

@@ -44,7 +44,7 @@ def _build_agent_graph(
         Planner → [Predict Next Queries] → Tool → Formatter → END
 
     The planner handles all tool selection including:
-        - answer_rules_question: For specific questions about ONE country (uses RAG)
+        - (only with RULES_ENABLED) answer_rules_question: For specific questions about ONE country (uses RAG)
         - browse_rules: For listing/browsing rules by category/tags
         - compare_rules_between_countries: For comparing 2+ countries
         - Airport tools: search_airports, find_airports_near_location, etc.
@@ -59,7 +59,8 @@ def _build_agent_graph(
     if behavior_config.next_query_prediction.enabled:
         tool_context_settings = get_tool_context_settings()
         predictor = NextQueryPredictor(
-            rules_json_path=tool_context_settings.rules_json,
+            rules_json_path=tool_context_settings.rules_json if tool_context_settings.rules_enabled else None,
+            rules_enabled=tool_context_settings.rules_enabled,
             config=behavior_config.next_query_prediction
         )
         logger.info("✓ Next query predictor enabled")

@@ -56,7 +56,8 @@ from config_helpers import api_docs_kwargs
 from api import airports, procedures, filters, statistics, rules, aviation_agent_chat, ga_friendliness, notifications, briefing, viz
 from api.client_ip import get_client_ip  # trusted IP: X-Real-IP, never the leftmost XFF
 
-from shared.tool_context import ToolContext
+from shared.rules_manager import RulesManager
+from shared.tool_context import ToolContext, get_tool_context_settings
 
 # Configure logging with file output (and optionally stderr for debugger)
 # Use /app/logs in Docker, /tmp/flyfun-logs for local development
@@ -193,16 +194,11 @@ async def lifespan(app: FastAPI):
         statistics.set_model(_tool_context.model)
         briefing.set_model(_tool_context.model)
 
-        # Extract and distribute rules manager from ToolContext
-        if _tool_context.rules_manager:
-            # ToolContext.create() already calls load_rules(), but check anyway
-            if not _tool_context.rules_manager.loaded:
-                if not _tool_context.rules_manager.load_rules():
-                    logger.warning("No rules loaded")
-            rules.set_rules_manager(_tool_context.rules_manager)
-            logger.info("Rules manager initialized")
-        else:
-            logger.warning("Rules manager not available")
+        # /api/rules only reads rules.json, so it works with RULES_ENABLED off too
+        # (the chatbot's rules tools are what that switch controls)
+        rules.set_rules_manager(
+            _tool_context.rules_manager or RulesManager(str(get_tool_context_settings().rules_json))
+        )
 
         # Extract and distribute GA friendliness service
         # Wrap the base service in the web API wrapper class for API response models
