@@ -7,7 +7,7 @@ AIP Data Export Tool using EuroAipModel
 Description
 -----------
 Builds a unified EuroAipModel by combining one or more data sources (e.g. WorldAirports,
-France/UK eAIP, Autorouter, Border Crossing) and exports to a database with change
+France/UK eAIP, Germany AIXM, Border Crossing) and exports to a database with change
 tracking and/or JSON. Optionally starts from an existing database as the base model.
 
 Key behavior
@@ -18,6 +18,8 @@ Key behavior
   required (default) | europe | all
 - Border crossing: Enable with --pointdepassage. If --pointdepassage-journal is given,
   it will be used as input; otherwise, the source falls back to its defaults.
+- Autorouter: its terms allow personal use only. Use it for a database of your own, never
+  for the one the site serves (data/airports.db).
 - Saving fields: By default, only standardized fields are saved to DB storage.
   Use --save-all-fields to save all fields.
 
@@ -29,7 +31,8 @@ python tools/aipexport.py [AIRPORTS ...]
   [--france-eaip DIR | --france-web [--eaip-date YYYY-MM-DD]]
   [--uk-eaip DIR | --uk-web]
   [--norway-web]
-  [--autorouter --autorouter-username USER --autorouter-password PASS]
+  [--germany-aixm]
+  [--autorouter --autorouter-username USER --autorouter-password PASS]  (personal use only)
   [--pointdepassage [--pointdepassage-journal FILE]]
   [--database-storage[=PATH]] [--json FILE] [--save-all-fields]
   [-c CACHE_DIR] [--force-refresh | --never-refresh] [-v]
@@ -69,6 +72,7 @@ from euro_aip.sources.uk_eaip_web import UKEAIPWebSource
 from euro_aip.sources.norway_eaip_web import NorwayEAIPWebSource
 from euro_aip.sources.slovenia_eaip_web import SloveniaEAIPWebSource
 from euro_aip.sources.austria_eaip_web import AustriaEAIPWebSource
+from euro_aip.sources.germany_aixm import GermanyAIXMSource
 from euro_aip.sources.eurocontrol_fra import EurocontrolFRASource
 from euro_aip.sources.opennav import OpenNavSource
 from euro_aip.sources.ourairports_navaids import OurAirportsNavaidSource
@@ -160,6 +164,12 @@ class ModelBuilder:
 
         if getattr(self.args, 'austria_web', False):
             self.sources['austria_eaip_web'] = AustriaEAIPWebSource(
+                cache_dir=str(self.cache_dir),
+                airac_date=self.args.airac_date
+            )
+
+        if getattr(self.args, 'germany_aixm', False):
+            self.sources['germany_aixm'] = GermanyAIXMSource(
                 cache_dir=str(self.cache_dir),
                 airac_date=self.args.airac_date
             )
@@ -447,9 +457,10 @@ def main():
     parser.add_argument('--norway-web', help='Enable Norway eAIP web source (HTML index)', action='store_true')
     parser.add_argument('--slovenia-web', help='Enable Slovenia eAIP web source (HTML index)', action='store_true')
     parser.add_argument('--austria-web', help='Enable Austria eAIP web source (PDF)', action='store_true')
+    parser.add_argument('--germany-aixm', help='Enable Germany AIXM source (DFS data sets, edition in force only)', action='store_true')
     parser.add_argument('--airac-date', help='AIRAC effective date (YYYY-MM-DD) for web sources', required=False)
     
-    parser.add_argument('--autorouter', help='Enable Autorouter source', action='store_true')
+    parser.add_argument('--autorouter', help='Enable Autorouter source. Personal use only: not for the database of the site', action='store_true')
     parser.add_argument('--autorouter-username', help='Autorouter username')
     parser.add_argument('--autorouter-password', help='Autorouter password')
     
@@ -487,7 +498,7 @@ def main():
     sources_enabled = any([
         args.database is not None, args.worldairports, args.france_eaip, getattr(args, 'france_web', False),
         args.uk_eaip, getattr(args, 'uk_web', False), getattr(args, 'norway_web', False), getattr(args, 'slovenia_web', False), getattr(args, 'austria_web', False),
-        args.autorouter, args.pointdepassage,
+        getattr(args, 'germany_aixm', False), args.autorouter, args.pointdepassage,
         getattr(args, 'eurocontrol_fra', False), getattr(args, 'opennav', False),
         getattr(args, 'ourairports_navaids', False)
     ])
@@ -503,7 +514,7 @@ def main():
         return
     
     # Handle AIRAC date for web sources and autorouter
-    web_sources_enabled = getattr(args, 'france_web', False) or getattr(args, 'uk_web', False) or getattr(args, 'norway_web', False) or getattr(args, 'slovenia_web', False) or getattr(args, 'austria_web', False)
+    web_sources_enabled = getattr(args, 'france_web', False) or getattr(args, 'uk_web', False) or getattr(args, 'norway_web', False) or getattr(args, 'slovenia_web', False) or getattr(args, 'austria_web', False) or getattr(args, 'germany_aixm', False)
     airac_aware_sources = web_sources_enabled or getattr(args, 'autorouter', False)
     if airac_aware_sources and not args.airac_date:
         # Calculate the current effective AIRAC date

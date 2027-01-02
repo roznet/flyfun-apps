@@ -60,7 +60,10 @@ export class VisualizationEngine {
     
     // Add OpenStreetMap tiles
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '© OpenStreetMap contributors'
+      // The DFS credit is a condition of the licence of the German airport data
+      attribution: '© OpenStreetMap contributors | German airport data adapted from ' +
+        '<a href="https://aip.dfs.de/datasets/" target="_blank" rel="noopener">DFS</a> ' +
+        '(<a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>)'
     }).addTo(this.map);
     
     // Create layer groups

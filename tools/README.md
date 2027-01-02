@@ -33,9 +33,9 @@ source dev.env
 
 ## `aipexport.py`
 
-- **Use when** you want a unified `airports.db` populated from web downloads, local eAIP distributions, Autorouter, or custom CSV feeds.
+- **Use when** you want a unified `airports.db` populated from web downloads, local eAIP distributions, the German AIXM data sets, or custom CSV feeds.
 - **Key options**
-  - Source toggles: `--worldairports`, `--france-eaip`, `--uk-eaip`, `--france-web`, `--uk-web`, `--autorouter`, `--pointdepassage`
+  - Source toggles: `--worldairports`, `--france-eaip`, `--uk-eaip`, `--france-web`, `--uk-web`, `--germany-aixm`, `--autorouter`, `--pointdepassage`
   - Outputs: `--database-storage` (writes a new SQLite database with change tracking), `--json` (full model dump)
   - Cache control: `--cache-dir`, `--force-refresh`, `--never-refresh`
   - Airport filter: supply ICAO codes as positional arguments
@@ -43,18 +43,19 @@ source dev.env
 
 ```bash
 source dev.env
-python aipexport.py --france-web --uk-web --autorouter --database-storage ../data/airports.db
+python aipexport.py --france-web --uk-web --germany-aixm --database-storage ../data/airports.db
 ```
 
 - **Notes**
   - Web sources require an AIRAC date; if omitted the script uses the current effective cycle.
+  - Autorouter is for personal use only, by its terms: don't use it for the database of the site.
   - Autorouter credentials can be passed with `--autorouter-username`/`--autorouter-password` or stored securely in the environment.
 
 ## `aip.py`
 
 - **Use when** you need to interact with a single source, download raw material, or run interpreters against an existing database.
 - **Commands**
-  - `autorouter`: fetch procedures/AIP PDFs via the Autorouter API (`-u/--username`, `-p/--password`)
+  - `autorouter`: fetch procedures/AIP PDFs via the Autorouter API, for personal use only (`-u/--username`, `-p/--password`)
   - `france_eaip` / `uk_eaip`: parse local eAIP directories (`-r/--root-dir`)
   - `worldairports`: download OurAirports data into a lightweight SQLite (`-d/--database`)
   - `pointdepassage`: parse official customs PDF into the database (`-j/--journal-path`)

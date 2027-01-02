@@ -1,6 +1,6 @@
 ---
 name: airac-update
-description: Update AIP data for a new AIRAC cycle (web sources + autorouter), verify changes, and optionally commit/push
+description: Update AIP data for a new AIRAC cycle (national AIP sources), verify changes, and optionally commit/push
 ---
 
 # AIRAC Data Update
@@ -21,13 +21,16 @@ Run this after each AIRAC cycle to update all AIP data, verify the results, and 
    ```
 4. Tell the user the latest AIRAC cycle in the database, compute the current effective AIRAC cycle, and confirm before proceeding. If multiple cycles need catching up, offer to run them sequentially.
 
-## Step 1: Fetch web sources (France, UK, Norway)
+## Step 1: Fetch the AIP sources (France, UK, Germany, Norway, Slovenia, Austria)
 
 ```
 python tools/data_update.py web
 ```
 
-This fetches AIP from web sources and syncs derived data (notifications + AIP fields in ga_persona.db).
+**Never use autorouter for the site's data**: its terms allow personal use only. Countries without a source of their own
+(Belgium, Netherlands, ...) keep their last rows.
+
+This fetches AIP from the national sources and syncs derived data (notifications + AIP fields in ga_persona.db).
 
 Complex notification texts are parsed by Claude Haiku (`ANTHROPIC_API_KEY`, from `.env.secrets`). If the key is missing or a
 call fails, the notification step ends with an error and keeps the previous rows: fix it, then rerun `python tools/data_update.py aip`.
@@ -36,27 +39,20 @@ To fetch a specific AIRAC cycle (e.g., when catching up on multiple cycles), pas
 ```
 python tools/aipexport.py --database data/airports.db --france-web --uk-web --norway-web --database-storage data/airports.db -c cache --airac-date YYYY-MM-DD
 ```
+Germany isn't in that command: DFS only serves the edition in force. Fetch it with the latest cycle.
+
 Then sync derived data with: `python tools/data_update.py aip`
 
-## Step 2: Fetch autorouter (Germany, Belgium, Austria)
-
-```
-python tools/data_update.py autorouter ED EB LO
-```
-
-This fetches AIP via autorouter for airports with existing AIP entries in those prefixes, then syncs derived data.
-Note: autorouter doesn't support AIRAC date selection — it always fetches the latest available data.
-
-## Step 3: Verify and summarize changes
+## Step 2: Verify and summarize changes
 
 Run these checks and present results to the user:
 
-### 3a. Change summary
+### 2a. Change summary
 ```
 python tools/aipchange.py --since today --summary
 ```
 
-### 3b. Detailed changes for high-impact fields
+### 2b. Detailed changes for high-impact fields
 
 Show customs/immigration changes:
 ```
@@ -73,21 +69,21 @@ Show Fuelling changes:
 python tools/aipchange.py --since today --field "Fuelling"
 ```
 
-### 3c. Notification processing check
+### 2c. Notification processing check
 
 Verify ga_notifications.db was updated — check for any airports with confidence 0.0 (failed extraction):
 ```
 sqlite3 data/ga_notifications.db "SELECT icao, rule_type, confidence, summary FROM ga_notification_requirements WHERE confidence < 0.3 ORDER BY confidence ASC LIMIT 10;"
 ```
 
-### 3d. Database sanity check
+### 2d. Database sanity check
 
 Check total airport counts are reasonable:
 ```
 sqlite3 data/airports.db "SELECT substr(airport_icao, 1, 2) as prefix, count(*) as cnt FROM aip_entries GROUP BY prefix ORDER BY cnt DESC;"
 ```
 
-## Step 4: Present summary to user
+## Step 3: Present summary to user
 
 Format a clear summary with:
 - AIRAC cycle date
@@ -99,7 +95,7 @@ Format a clear summary with:
 
 Then ask: **"Are you happy with these changes? Should I commit and push?"**
 
-## Step 5: Commit and push (only after user confirms)
+## Step 4: Commit and push (only after user confirms)
 
 Stage only the data files:
 ```
@@ -110,8 +106,7 @@ Commit with AIRAC cycle reference:
 ```
 git commit -m "data: update AIP data for AIRAC cycle YYYY-MM-DD
 
-- Web sources: France, UK, Norway
-- Autorouter: ED (Germany), EB (Belgium), LO (Austria)
+- Sources: France, UK, Germany, Norway, Slovenia, Austria
 - N airports changed, N notification rules updated
 
 Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>"

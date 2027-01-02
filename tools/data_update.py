@@ -4,15 +4,13 @@ FlyFun Data Update Script
 
 Consolidates all data update commands for different update schedules:
   - initial:    Full build from scratch (run once on new setup)
-  - web:        Fetch AIP from web sources (France, UK, Norway) → syncs derived data
-  - autorouter: Fetch AIP from autorouter for given countries → syncs derived data
+  - web:        Fetch AIP from web sources (France, UK, Germany, Norway, ...) → syncs derived data
   - aip:        Sync all AIP-derived data (notifications, hospitality fields)
   - reviews:    Update GA friendliness from reviews (run weekly/monthly)
 
 Usage:
     python tools/data_update.py initial           # Full initial build
     python tools/data_update.py web               # Fetch web sources + sync derived
-    python tools/data_update.py autorouter ED LO  # Fetch autorouter + sync derived
     python tools/data_update.py aip               # Sync AIP-derived data only
     python tools/data_update.py reviews           # Update reviews/GA friendliness
 
@@ -28,7 +26,6 @@ import logging
 import os
 import sqlite3
 import subprocess
-import sys
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -158,7 +155,7 @@ def download_reviews() -> bool:
 
 
 def fetch_web_sources() -> None:
-    """Fetch AIP data from web sources (France, UK, Norway, Slovenia)."""
+    """Fetch AIP data from web sources (France, UK, Germany, Norway, Slovenia, Austria)."""
     log_section("Fetching AIP from Web Sources")
 
     args = ["python", "tools/aipexport.py"]
@@ -169,7 +166,7 @@ def fetch_web_sources() -> None:
         args.extend(["--database", str(AIRPORTS_DB)])
 
     # Enable web sources
-    args.extend(["--france-web", "--uk-web", "--norway-web", "--slovenia-web", "--austria-web"])
+    args.extend(["--france-web", "--uk-web", "--norway-web", "--slovenia-web", "--austria-web", "--germany-aixm"])
 
     # WorldAirports for metadata enrichment
     if WORLDAIRPORTS_DB.exists():
@@ -327,7 +324,7 @@ def _stamp_airac_metadata(airac_date: str) -> None:
 def sync_aip_derived(prefixes: list[str] = None, full: bool = False) -> None:
     """Sync all AIP-derived data: notifications and hospitality fields.
 
-    This should be called after any AIP data update (web or autorouter).
+    This should be called after any AIP data update.
 
     Args:
         prefixes: Optional list of ICAO prefixes to limit sync scope.
@@ -351,58 +348,6 @@ def sync_aip_derived(prefixes: list[str] = None, full: bool = False) -> None:
         _stamp_airac_metadata(airac_date)
 
     logger.info("AIP-derived data sync complete")
-
-
-def run_autorouter(prefixes: list[str]) -> None:
-    """Run autorouter on all airports with AIP entries matching given prefixes."""
-    if not prefixes:
-        print("Usage: autorouter <icao_prefix> [prefix2] [prefix3] ...")
-        print("Example: autorouter ED           (for Germany)")
-        print("Example: autorouter ED LO EB LE  (multiple countries)")
-        print()
-        print("Common prefixes:")
-        print("  ED - Germany    EG - UK        EH - Netherlands")
-        print("  EI - Ireland    EL - Luxembourg EB - Belgium")
-        print("  LF - France     LI - Italy     LS - Switzerland")
-        print("  LO - Austria    LZ - Slovakia  LE - Spain")
-        sys.exit(1)
-
-    log_section(f"Running Autorouter for: {' '.join(prefixes)}")
-
-    if not AIRPORTS_DB.exists():
-        raise RuntimeError(f"airports.db not found: {AIRPORTS_DB}")
-
-    # Build SQL query for all prefixes using parameterized queries
-    placeholders = " OR ".join("airport_icao LIKE ?" for _ in prefixes)
-    params = [f"{p}%" for p in prefixes]
-    query = f"SELECT DISTINCT airport_icao FROM aip_entries WHERE {placeholders} ORDER BY airport_icao"
-
-    # Query airports
-    with sqlite3.connect(AIRPORTS_DB) as conn:
-        cursor = conn.execute(query, params)
-        airports = [row[0] for row in cursor.fetchall()]
-
-    if not airports:
-        raise RuntimeError(f"No airports found with AIP entries matching: {' '.join(prefixes)}")
-
-    logger.info(f"Found {len(airports)} airports with AIP entries")
-
-    # Build args for aipexport.py with autorouter
-    args = [
-        "python", "tools/aipexport.py",
-        "--autorouter",
-        "--database", str(AIRPORTS_DB),
-        "--database-storage", str(AIRPORTS_DB),
-        "-c", str(CACHE_DIR),
-    ]
-
-    # Add all airport ICAOs
-    args.extend(airports)
-
-    run_command(args)
-
-    log_section("Autorouter Complete")
-    logger.info(f"Processed: {len(airports)} airports")
 
 
 def update_notifications(prefixes: list[str] = None, full: bool = False) -> None:
@@ -446,7 +391,7 @@ def initial_build() -> None:
     log_section("INITIAL BUILD - Full Setup")
 
     logger.info("This will build all data from scratch")
-    logger.info("  - AIP data from France, UK, Norway web sources")
+    logger.info("  - AIP data from web sources (France, UK, Germany, Norway, Slovenia, Austria)")
     logger.info("  - GA notification requirements")
     logger.info("  - GA friendliness database")
 
@@ -481,8 +426,7 @@ def main() -> None:
         epilog="""
 Modes:
   initial       Full build from scratch (first time setup)
-  web           Fetch AIP from web sources (FR, UK, NO) → syncs derived data
-  autorouter    Fetch AIP from autorouter for countries → syncs derived data
+  web           Fetch AIP from web sources (FR, UK, DE, NO, SI, AT) → syncs derived data
   aip           Sync all AIP-derived data (notifications, hospitality fields)
   reviews       Update GA friendliness/reviews (run weekly/monthly)
   notifications Update notification requirements only (subset of 'aip')
@@ -491,7 +435,6 @@ Modes:
 Examples:
   python tools/data_update.py initial
   python tools/data_update.py web                  # Fetch web + sync derived
-  python tools/data_update.py autorouter ED LO     # Fetch autorouter + sync derived
   python tools/data_update.py aip                  # Sync all AIP-derived data
   python tools/data_update.py aip LF EG            # Sync for specific countries
   python tools/data_update.py reviews
@@ -501,13 +444,13 @@ Examples:
 
     parser.add_argument(
         "mode",
-        choices=["initial", "web", "autorouter", "aip", "reviews", "notifications", "waypoints"],
+        choices=["initial", "web", "aip", "reviews", "notifications", "waypoints"],
         help="Update mode to run",
     )
     parser.add_argument(
         "args",
         nargs="*",
-        help="Additional arguments (e.g., ICAO prefixes for autorouter/aip/notifications)",
+        help="Additional arguments (e.g., ICAO prefixes for aip/notifications)",
     )
 
     args = parser.parse_args()
@@ -522,11 +465,6 @@ Examples:
         sync_aip_derived()
     elif args.mode == "waypoints":
         fetch_waypoints()
-    elif args.mode == "autorouter":
-        run_autorouter(args.args)
-        # Sync derived data for the same prefixes
-        if args.args:
-            sync_aip_derived(prefixes=args.args)
     elif args.mode == "aip":
         # Sync all AIP-derived data (optional prefix filter)
         sync_aip_derived(prefixes=args.args if args.args else None)

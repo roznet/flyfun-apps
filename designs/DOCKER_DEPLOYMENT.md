@@ -214,8 +214,7 @@ docker compose logs web-server --tail=20
 ```bash
 # Activate venv, fetch latest AIP data + sync derived databases
 source venv/bin/activate
-python tools/data_update.py web                  # France, UK, Norway
-python tools/data_update.py autorouter ED EB LO  # Germany, Belgium, Austria
+python tools/data_update.py web    # France, UK, Germany, Norway, Slovenia, Austria
 ```
 
 This updates `data/airports.db`, `data/ga_notifications.db`, and `data/ga_persona.db` on the host. Then rebuild the web-server to pick up `ga_persona.db` (baked into image via `data_builtin/`):
