@@ -54,7 +54,7 @@ Key exports: `formatter_node()`, `build_ui_payload()`, formatter chains
 → Full doc: AGENT_FORMATTER.md
 
 ### Agent RAG System
-Rules RAG: query router, country extraction, vector retrieval, comparison system.
+Country rules feature, **off by default** (`RULES_ENABLED`): how to switch it on, query router, country extraction, vector retrieval, comparison system.
 Key exports: `QueryRouter`, `RulesRAG`, `RulesComparisonService`, `AnswerComparer`
 → Full doc: AGENT_RAG.md
 
@@ -64,7 +64,7 @@ Key exports: `get_shared_tool_specs()`, `AIRCRAFT_CRUISE_SPEEDS`, tool implement
 → Full doc: AGENT_TOOLS.md
 
 ### Agent Configuration
-JSON-based behavior configuration, multi-provider support (OpenAI/Anthropic/Google), environment variables, prompt management, A/B testing tools.
+JSON-based behavior configuration, multi-provider support (Claude by default, OpenAI, Google), environment variables, prompt management, A/B testing tools.
 Key exports: `get_settings()`, `get_behavior_config()`, `AgentBehaviorConfig`, `_PROVIDER_REGISTRY`
 → Full doc: AGENT_CONFIG.md
 

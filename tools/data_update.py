@@ -17,7 +17,7 @@ Usage:
     python tools/data_update.py reviews           # Update reviews/GA friendliness
 
 Environment:
-    Set OPENAI_API_KEY for LLM-based review processing
+    ANTHROPIC_API_KEY (from .env.secrets or the environment) for reviews and complex notification texts
     Set AIRPORTS_DB to override default database path
 """
 

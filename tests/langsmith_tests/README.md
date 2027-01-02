@@ -35,9 +35,8 @@ Ensure you have the required environment variables set:
 # In your .env file or environment
 LANGCHAIN_API_KEY=your_langsmith_api_key
 LANGCHAIN_PROJECT=FlyFun
-OPENAI_API_KEY=your_openai_api_key
-AVIATION_AGENT_PLANNER_MODEL=gpt-4o-mini
-AVIATION_AGENT_FORMATTER_MODEL=gpt-4o-mini
+ANTHROPIC_API_KEY=your_anthropic_api_key
+AVIATION_AGENT_CONFIG=anthropic
 ```
 
 ### 2. List Available Test Categories

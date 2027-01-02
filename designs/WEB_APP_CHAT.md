@@ -252,6 +252,8 @@ clearLLMHighlights(): void {
 
 ## Rules Panel Integration
 
+The Rules tab is hidden until the first `show_rules`. The server only sends it with `RULES_ENABLED=1` (see `AGENT_RAG.md`).
+
 When `show_rules` is present in `ui_payload`:
 
 ```typescript

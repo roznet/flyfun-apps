@@ -43,10 +43,7 @@ class GAFriendlinessSettings(BaseSettings):
     )
 
     # LLM settings
-    llm_model: str = Field(default="gpt-4o-mini", description="LLM model name")
-    llm_temperature: float = Field(
-        default=0.0, ge=0.0, le=2.0, description="LLM temperature"
-    )
+    llm_model: str = Field(default="claude-haiku-5-5", description="LLM model name")
     llm_api_key: Optional[str] = Field(
         default=None, description="LLM API key (from env or explicit)"
     )
@@ -107,9 +104,9 @@ class GAFriendlinessSettings(BaseSettings):
     @field_validator("llm_api_key", mode="before")
     @classmethod
     def get_api_key_from_env(cls, v: Optional[str]) -> Optional[str]:
-        """Fall back to OPENAI_API_KEY if not set."""
+        """Fall back to ANTHROPIC_API_KEY if not set."""
         if v is None:
-            return os.getenv("OPENAI_API_KEY")
+            return os.getenv("ANTHROPIC_API_KEY")
         return v
 
 
@@ -254,7 +251,7 @@ def get_settings(**overrides: Any) -> GAFriendlinessSettings:
         GA_FRIENDLINESS_ONTOLOGY_JSON_PATH
         GA_FRIENDLINESS_PERSONAS_JSON_PATH
         GA_FRIENDLINESS_LLM_MODEL
-        OPENAI_API_KEY (or GA_FRIENDLINESS_LLM_API_KEY)
+        ANTHROPIC_API_KEY (or GA_FRIENDLINESS_LLM_API_KEY)
         
     Args:
         **overrides: Override specific settings

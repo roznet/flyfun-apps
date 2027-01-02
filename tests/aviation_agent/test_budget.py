@@ -205,7 +205,7 @@ def test_build_agent_builds_planner_and_formatter_from_config(monkeypatch):
         return object()
 
     monkeypatch.setattr(langgraph_runner, "create_llm_from_config", fake)
-    settings = AviationAgentSettings(enabled=True, agent_config_name="anthropic")
+    settings = AviationAgentSettings(enabled=True, AVIATION_AGENT_CONFIG="anthropic")
     with pytest.raises(Stop):
         langgraph_runner.build_agent(settings=settings)
     assert built["planner"].max_tokens == 1024

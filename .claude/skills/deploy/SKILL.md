@@ -45,7 +45,7 @@ Classify the changes:
 | `Dockerfile.base`, `requirements.txt`, or rzflight/euro_aip changes | **Base image rebuild** (steps 4–6: build base, `./verify-base-image.sh`, then build services, then recreate) |
 | `web/`, `shared/`, `mcp_server/`, `configs/` | **Service rebuild** (`docker compose build web-server` and/or `mcp-server`) |
 | `tools/`, `.env`, `security_config.py` | **Restart only** (`docker compose restart web-server`) |
-| `data/rules.json` or rules Excel files | **RAG rebuild** needed after deploy |
+| `data/rules.json` or rules Excel files | **RAG rebuild** after deploy, only if prod has `RULES_ENABLED=1` (off by default) |
 | Only docs, tests, `.claude/`, or non-deployed files | **No rebuild needed** — just pull |
 
 Tell the user what will be rebuilt and why.
@@ -125,7 +125,7 @@ build fine on it, and then crash-loop on the flyfun-common startup guard.
    ```
    If only a restart is needed: `docker compose restart web-server`.
 
-7. If RAG rebuild is needed (rules.json changed):
+7. Only with `RULES_ENABLED=1` in prod, if rules.json changed (needs ChromaDB and OpenAI credit):
    ```
    ssh <user>@<server> "docker exec -it flyfun-web-server python /app/tools/xls_to_rules.py --out /app/data/rules.json --build-rag"
    ```
@@ -157,8 +157,8 @@ Then re-run the checks in step 8. The checkout is left on a detached HEAD at
 ## If something goes wrong
 
 - Check logs: `ssh <user>@<server> "docker logs --tail 50 flyfun-web-server"`
-- Check ChromaDB: `ssh <user>@<server> "docker logs --tail 20 flyfun-chromadb"`
+- Check ChromaDB (only runs with the `rules` compose profile): `ssh <user>@<server> "docker logs --tail 20 flyfun-chromadb"`
 - The web container runs on port 8000 internally, exposed via `WEB_PORT` (default 8000)
 - ChromaDB runs on port 8000 internally, exposed on host port 8001
 - `docker compose` (v2 syntax, NOT `docker-compose`)
-- Containers: `flyfun-web-server`, `flyfun-mcp-server`, `flyfun-chromadb`
+- Containers: `flyfun-web-server`, `flyfun-mcp-server` (and `flyfun-chromadb` with the `rules` profile)

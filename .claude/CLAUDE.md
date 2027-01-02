@@ -35,7 +35,8 @@ cd web/client && npm run type-check        # after a frontend change
   yourself and say what you ran.
 - An `ImportError` from `flyfun_common` or `euro_aip` means the venv is older than `requirements.txt`, not broken code:
   `uv pip install --python venv/bin/python -r requirements.txt` (the venv has no `pip`).
-- The tests read your `.env`. The rules search tests call OpenAI for embeddings and fail when its account has no credits.
+- The tests read your `.env`. A plain run calls no LLM; the country rules tests are skipped (`RULES_ENABLED`, off: see
+  `designs/AGENT_RAG.md`), and the chat integration tests need `RUN_CHAT_INTEGRATION_TESTS=1`.
 - Planner behaviour tests call a real LLM and cost money (`RUN_PLANNER_BEHAVIOR_TESTS=1`): see `/agent-test`.
 - Dev server: `/devserver` (backend 8010, Vite 3010). Vite rebuilds by itself, so don't run `npm run build`.
 - The apps have no CI build. Without Xcode, say "written, not compiled".

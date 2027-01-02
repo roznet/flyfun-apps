@@ -5,10 +5,10 @@ These tests verify which rules are retrieved for different queries,
 helping validate the quality of semantic search and comparison filtering.
 
 Run with:
-    RUN_RULES_RETRIEVAL_TESTS=1 pytest tests/aviation_agent/test_rules_retrieval_behavior.py -v
+    RULES_ENABLED=1 RUN_RULES_RETRIEVAL_TESTS=1 pytest tests/aviation_agent/test_rules_retrieval_behavior.py -v
 
 Or run specific test:
-    RUN_RULES_RETRIEVAL_TESTS=1 pytest tests/aviation_agent/test_rules_retrieval_behavior.py::test_rag_retrieval -v
+    RULES_ENABLED=1 RUN_RULES_RETRIEVAL_TESTS=1 pytest tests/aviation_agent/test_rules_retrieval_behavior.py::test_rag_retrieval -v
 """
 from __future__ import annotations
 
@@ -18,6 +18,10 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 import pytest
+
+from tests.aviation_agent.test_utils import requires_rules
+
+pytestmark = requires_rules
 
 
 def _load_rag_test_cases() -> List[Dict[str, Any]]:

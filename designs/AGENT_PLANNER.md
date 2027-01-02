@@ -67,7 +67,7 @@ The planner selects exactly one tool per request. Tool names come from `shared/a
 | `get_notification_for_airport` | PPR/notification info | `icao`, `day_of_week` |
 | `calculate_flight_distance` | Distance/time between airports | `from_location`, `to_location`, `cruise_speed_kts` |
 
-**Rules Tools:**
+**Rules Tools:** Off by default: needs `RULES_ENABLED=1` (see `AGENT_RAG.md`).
 
 | Tool | Use Case | Key Arguments |
 |------|----------|---------------|

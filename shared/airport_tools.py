@@ -536,9 +536,9 @@ def _get_tool_description(func: Callable, tool_name: str) -> str:
     """
     # Lazy import to avoid circular dependency (config imports airport_tools)
     try:
-        from shared.aviation_agent.config import get_behavior_config, get_settings
+        from shared.aviation_agent.config import DEFAULT_AGENT_CONFIG, get_behavior_config, get_settings
         settings = get_settings()
-        config = get_behavior_config(settings.agent_config_name or "default")
+        config = get_behavior_config(settings.agent_config_name or DEFAULT_AGENT_CONFIG)
 
         # Try to load from config
         if config:
@@ -2382,6 +2382,12 @@ _INCLUDE_FIELDS_PARAM: Dict[str, Any] = {
 }
 
 
+# Tools that need the country rules feature (RULES_ENABLED, see ToolContextSettings)
+RULES_TOOL_NAMES = frozenset(
+    {"answer_rules_question", "browse_rules", "compare_rules_between_countries"}
+)
+
+
 def _build_shared_tool_specs() -> OrderedDictType[str, ToolSpec]:
     """
     Create the ordered manifest of shared tools.
@@ -2396,7 +2402,7 @@ def _build_shared_tool_specs() -> OrderedDictType[str, ToolSpec]:
     - get_notification_for_airport
     - calculate_flight_distance
 
-    RULES TOOLS:
+    RULES TOOLS (only offered when RULES_ENABLED, see RULES_TOOL_NAMES):
     - answer_rules_question
     - browse_rules
     - compare_rules_between_countries

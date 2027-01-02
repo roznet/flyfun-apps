@@ -68,8 +68,10 @@ services:
       - flyfun-network
       - shared-services
     depends_on:
+      # Only started with the "rules" profile (see the chromadb service)
       chromadb:
         condition: service_healthy
+        required: false
     healthcheck:
       test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health')"]
       interval: 30s
@@ -119,7 +121,9 @@ services:
     networks:
       - flyfun-network
     depends_on:
-      - chromadb
+      chromadb:
+        condition: service_started
+        required: false
     # MCP servers typically use stdio, so no HTTP healthcheck
     # They're usually managed by the MCP client
     # Note: MCP server binds to 0.0.0.0:8000 internally, exposed on host port 8002 for shared Caddy server
@@ -130,7 +134,10 @@ services:
   #   - Services: etc/caddy/sites-enabled/*.caddy
   # These should be included in the shared Caddy server's configuration
 
+  # Vector DB of the country rules feature, off by default. To work on it: RULES_ENABLED=1 in .env,
+  # an OPENAI_API_KEY with credit (embeddings), and `docker compose --profile rules up -d`.
   chromadb:
+    profiles: ["rules"]
     image: chromadb/chroma:1.5.9
     container_name: flyfun-chromadb
     ports:
@@ -146,7 +153,7 @@ services:
       # server ignores them (no token check; it persists to /config.yaml's persist_path, /data). Kept so the
       # client side stays configured; the port is 127.0.0.1-only and flyfun-network internal.
       - CHROMA_SERVER_AUTHN_PROVIDER=chromadb.auth.token_authn.TokenAuthenticationServerProvider
-      - CHROMA_SERVER_AUTHN_CREDENTIALS=${CHROMADB_AUTH_TOKEN:?CHROMADB_AUTH_TOKEN must be set}
+      - CHROMA_SERVER_AUTHN_CREDENTIALS=${CHROMADB_AUTH_TOKEN:-}
       - CHROMA_SERVER_AUTHN_TOKEN_TRANSPORT_HEADER=X-Chroma-Token
     volumes:
       # Persistent storage for ChromaDB data

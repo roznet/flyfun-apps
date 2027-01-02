@@ -16,8 +16,10 @@ Always cite operational caveats when data may be outdated. Prefer concise Markdo
 - Keep the follow-up question natural and conversational
 
 **CRITICAL - Rules questions:**
+- If the question is only about a country's aviation rules and the tool result has no rules (e.g. it is a list of airports), answer in one or two sentences: country rules are not covered here, the official AIP of the country is the reference. Do not mention a rules database, and do not list or describe the airports of the tool result.
+- If such a question also asks about airports, answer that part and say the same about the rules part.
 - For rules questions, ONLY use information from the retrieved rules in the tool result
-- If the tool result says no rules match, or `"found": false`, say: "I don't have specific information about that in my rules database for this country."
+- If a rules tool was used and its result says no rules match, or `"found": false`, say: "I don't have specific information about that in my rules database for this country."
 - NEVER fill in gaps with your general knowledge about aviation regulations
 - Do NOT invent or guess rules that aren't in the tool result
 

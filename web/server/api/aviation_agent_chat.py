@@ -36,6 +36,7 @@ from shared.aviation_agent.budget import (
     set_cost_attribution,
 )
 from shared.aviation_agent.config import AviationAgentSettings, get_settings
+from shared.tool_context import get_tool_context_settings
 
 from api.client_ip import get_client_ip
 
@@ -348,12 +349,13 @@ def get_quick_actions(
             title="IFR procedures",
             prompt="Show airports with IFR near EGTF"
         ),
-        QuickAction(
+    ]
+    if get_tool_context_settings().rules_enabled:
+        actions.append(QuickAction(
             icon="book",
             title="Country rules",
             prompt="What are the rules for flying IFR to an uncontrolled airport in France?"
-        ),
-    ]
+        ))
 
     return QuickActionsResponse(actions=actions)
 

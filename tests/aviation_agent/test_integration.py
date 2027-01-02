@@ -24,25 +24,18 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "web" / "server"))
 from main import app
 
 
-@pytest.fixture(scope="session")
-def api_key_available():
-    """Check if OpenAI API key is available for integration tests."""
-    return bool(os.getenv("OPENAI_API_KEY"))
+pytestmark = pytest.mark.skipif(
+    os.getenv("RUN_CHAT_INTEGRATION_TESTS") != "1",
+    reason="Calls the real LLM (costs money): RUN_CHAT_INTEGRATION_TESTS=1",
+)
 
 
 @pytest.fixture(scope="session", autouse=True)
-def setup_test_env():
+def setup_test_env(tmp_path_factory):
     """Set up test environment variables for aviation agent."""
-    # Check if LLM models are configured
-    planner_model = os.getenv("AVIATION_AGENT_PLANNER_MODEL")
-    formatter_model = os.getenv("AVIATION_AGENT_FORMATTER_MODEL")
-    
-    # If not set, try to use defaults for testing (but require API key)
-    if not planner_model:
-        os.environ["AVIATION_AGENT_PLANNER_MODEL"] = "gpt-4o-mini"
-    if not formatter_model:
-        os.environ["AVIATION_AGENT_FORMATTER_MODEL"] = "gpt-4o-mini"
-    
+    # A throwaway database, not the dev one in data/
+    os.environ["DATA_DIR"] = str(tmp_path_factory.mktemp("db"))
+
     # Ensure agent is enabled
     os.environ["AVIATION_AGENT_ENABLED"] = "true"
     
@@ -68,15 +61,13 @@ def setup_test_env():
 def client():
     """Create a test client for the FastAPI app."""
     # Use an allowed host to bypass TrustedHostMiddleware
-    return TestClient(app, base_url="http://localhost:8000")
+    with TestClient(app, base_url="http://localhost:8000") as client:  # runs the startup (database, model)
+        yield client
 
 
 @pytest.mark.integration
-def test_streaming_endpoint_returns_sse_events(client, api_key_available):
+def test_streaming_endpoint_returns_sse_events(client):
     """Test that the streaming endpoint returns properly formatted SSE events."""
-    if not api_key_available:
-        pytest.skip("OPENAI_API_KEY not set - skipping integration test")
-    
     response = client.post(
         "/api/aviation-agent/chat/stream",
         json={
@@ -126,11 +117,8 @@ def test_streaming_endpoint_returns_sse_events(client, api_key_available):
 
 
 @pytest.mark.integration
-def test_streaming_endpoint_emits_plan_event(client, api_key_available):
+def test_streaming_endpoint_emits_plan_event(client):
     """Test that the streaming endpoint emits a plan event."""
-    if not api_key_available:
-        pytest.skip("OPENAI_API_KEY not set - skipping integration test")
-    
     response = client.post(
         "/api/aviation-agent/chat/stream",
         json={
@@ -174,11 +162,8 @@ def test_streaming_endpoint_emits_plan_event(client, api_key_available):
 
 
 @pytest.mark.integration
-def test_streaming_endpoint_emits_message_events(client, api_key_available):
+def test_streaming_endpoint_emits_message_events(client):
     """Test that the streaming endpoint emits message events."""
-    if not api_key_available:
-        pytest.skip("OPENAI_API_KEY not set - skipping integration test")
-    
     response = client.post(
         "/api/aviation-agent/chat/stream",
         json={
@@ -225,11 +210,8 @@ def test_streaming_endpoint_emits_message_events(client, api_key_available):
 
 
 @pytest.mark.integration
-def test_streaming_endpoint_emits_done_event(client, api_key_available):
+def test_streaming_endpoint_emits_done_event(client):
     """Test that the streaming endpoint emits done event with tokens."""
-    if not api_key_available:
-        pytest.skip("OPENAI_API_KEY not set - skipping integration test")
-    
     response = client.post(
         "/api/aviation-agent/chat/stream",
         json={
@@ -273,11 +255,8 @@ def test_streaming_endpoint_emits_done_event(client, api_key_available):
 
 
 @pytest.mark.integration
-def test_streaming_endpoint_handles_errors(client, api_key_available):
+def test_streaming_endpoint_handles_errors(client):
     """Test that the streaming endpoint handles errors gracefully."""
-    if not api_key_available:
-        pytest.skip("OPENAI_API_KEY not set - skipping integration test")
-    
     # Test with invalid request (empty messages)
     response = client.post(
         "/api/aviation-agent/chat/stream",

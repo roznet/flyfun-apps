@@ -14,9 +14,9 @@ import os
 
 import pytest
 from langchain_core.messages import HumanMessage
-from langchain_openai import ChatOpenAI
 
 from shared.aviation_agent.formatting import build_formatter_chain
+from tests.aviation_agent.test_utils import live_llm
 
 
 def _should_run_behavior_tests() -> bool:
@@ -30,12 +30,7 @@ def formatter_llm():
     if not _should_run_behavior_tests():
         pytest.skip("Behavioral tests require RUN_FORMATTER_BEHAVIOR_TESTS=1")
 
-    model = os.getenv("AVIATION_AGENT_FORMATTER_MODEL", "gpt-4o-mini")
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        pytest.skip("OPENAI_API_KEY not set")
-
-    return ChatOpenAI(model=model, temperature=0, api_key=api_key)
+    return live_llm("formatter")
 
 
 @pytest.fixture(scope="module")

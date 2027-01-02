@@ -46,6 +46,14 @@ class ToolContextSettings(BaseSettings):
         description="Path to rules.json for query answering",
         alias="RULES_JSON",
     )
+    rules_enabled: bool = Field(
+        default=False,
+        description=(
+            "Country rules feature: the chatbot's rules tools, their vector DB (ChromaDB + OpenAI "
+            "embeddings) and question matching. Off: nothing of it is loaded or offered to the LLM."
+        ),
+        alias="RULES_ENABLED",
+    )
     ga_notifications_db: Path = Field(
         default=Path("ga_notifications.db"),
         description="Path to GA notifications database",
@@ -109,7 +117,7 @@ class ToolContext:
         Args:
             settings: ToolContextSettings instance. If None, uses cached default.
             load_airports: Load airports database (default: True)
-            load_rules: Load rules manager (default: True)
+            load_rules: Load rules manager (default: True). Needs RULES_ENABLED too.
             load_notifications: Load notification service (default: True)
             load_ga_friendliness: Load GA friendliness service (default: True)
             load_comparison: Load comparison service for cross-country analysis (default: True)
@@ -154,9 +162,10 @@ class ToolContext:
             except Exception:
                 pass  # Service is optional
 
-        # Initialize RulesManager (optional)
+        # Initialize RulesManager (optional). Everything below that needs rules (comparison,
+        # RAG, question matching, the rules tools) depends on it, so this is the only switch.
         rules_manager = None
-        if load_rules:
+        if load_rules and settings.rules_enabled:
             rules_manager = RulesManager(str(settings.rules_json))
             rules_manager.load_rules()
 

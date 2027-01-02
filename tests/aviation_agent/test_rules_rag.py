@@ -16,6 +16,9 @@ from shared.aviation_agent.rules_rag import (
     RulesRAG,
     build_vector_db,
 )
+from tests.aviation_agent.test_utils import requires_rules
+
+pytestmark = requires_rules
 
 
 @pytest.fixture

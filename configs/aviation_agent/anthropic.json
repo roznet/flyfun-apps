@@ -1,7 +1,7 @@
 {
   "version": "1.0",
   "name": "anthropic",
-  "description": "Aviation agent using Anthropic Claude models (Sonnet 5.5; embeddings still OpenAI, reranking Cohere)",
+  "description": "Default aviation agent configuration: Claude Sonnet 5.5 (the rag/reranking settings only matter with RULES_ENABLED)",
   "llms": {
     "planner": {
       "provider": "anthropic",

@@ -25,8 +25,8 @@ PROJECT_ROOT = Path(os.environ.get("PROJECT_ROOT", Path(__file__).resolve().pare
 
 class LLMConfig(BaseModel):
     """LLM configuration for notification parsing."""
-    model: str = "gpt-4o-mini"
-    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    model: str = "claude-haiku-5-5"
+    effort: str = "medium"  # how much the model thinks: low, medium, high, xhigh, max
 
 
 class ConfidenceConfig(BaseModel):
@@ -60,7 +60,7 @@ class NotificationAgentConfig(BaseModel):
     Behavior configuration for GA notification agent.
 
     Controls HOW the agent parses notification rules:
-    - LLM model and temperature
+    - LLM model and effort
     - Parsing thresholds and confidence levels
     - Prompt templates
 
@@ -117,7 +117,7 @@ class NotificationAgentConfig(BaseModel):
             version="1.0",
             name="default",
             description="Default GA notification agent configuration",
-            llm=LLMConfig(model="gpt-4o-mini", temperature=0.0),
+            llm=LLMConfig(),
             parsing=ParsingConfig(
                 use_llm_fallback=True,
                 complexity_threshold=2,

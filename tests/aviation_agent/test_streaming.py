@@ -19,6 +19,7 @@ from langchain_core.messages import HumanMessage
 
 from shared.aviation_agent.adapters import build_agent, stream_aviation_agent
 from shared.aviation_agent.config import AviationAgentSettings
+from tests.aviation_agent.test_utils import live_llm
 
 
 def _should_run_streaming_tests() -> bool:
@@ -27,21 +28,13 @@ def _should_run_streaming_tests() -> bool:
 
 
 @pytest.fixture(scope="session")
-def streaming_agent_settings() -> AviationAgentSettings:
+def streaming_agent_settings(agent_settings) -> AviationAgentSettings:
     """Settings for streaming tests."""
     if not _should_run_streaming_tests():
         pytest.skip("Streaming tests require RUN_STREAMING_TESTS=1")
     
-    from pathlib import Path
-    from tests.aviation_agent.conftest import _locate
-    
-    return AviationAgentSettings(
-        enabled=True,
-        planner_model=os.getenv("AVIATION_AGENT_PLANNER_MODEL", "gpt-4o-mini"),
-        formatter_model=os.getenv("AVIATION_AGENT_FORMATTER_MODEL", "gpt-4o-mini"),
-        airports_db=Path(_locate("airports.db")),
-        rules_json=Path(_locate("rules.json")),
-    )
+    live_llm("planner")  # skips without the provider's API key
+    return agent_settings
 
 
 @pytest.mark.streaming

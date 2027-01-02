@@ -56,18 +56,18 @@ source .env
 Key variables:
 - `WORKING_DIR` – Absolute path to the repository
 - `AIRPORTS_DB` – Path to airports.db
-- `OPENAI_API_KEY` – Required for rules RAG embeddings, and for chat with the `default` (OpenAI) config
-- `ANTHROPIC_API_KEY` – Required for chat with the `anthropic` (Claude Sonnet) config
+- `ANTHROPIC_API_KEY` – Required for the chat (Claude Sonnet) and the data tools (Claude Haiku)
+- `RULES_ENABLED` – Country rules in the chat, off by default (needs `OPENAI_API_KEY` for embeddings, see `designs/AGENT_RAG.md`)
 - `AVIATION_AGENT_CONFIG` – Config file name (see `configs/aviation_agent/`)
 
 See `env.sample` for the full list.
 
 ## LLM Chatbot
 
-The web app includes an AI chatbot specialized in European airports and flying rules. This is an experiment in building a domain-specific assistant that can answer pilot questions accurately while also driving the UI dynamically.
+The web app includes an AI chatbot specialized in European airports. This is an experiment in building a domain-specific assistant that can answer pilot questions accurately while also driving the UI dynamically.
 
 **Goals:**
-- **Specialized knowledge** – Answer questions about airport facilities, customs requirements, notification rules, and country-specific regulations across Europe.
+- **Specialized knowledge** – Answer questions about airport facilities, customs requirements, and notification rules across Europe.
 - **UI-driven by conversation** – The chatbot can update the map, apply filters, and display airport details based on the discussion—reducing the need for users to navigate complex UI controls. Ask "show me airports with AVGAS near Lyon" and the map responds.
 - **Continuous improvement** – Flexible configuration (`configs/aviation_agent/`) and behavior tests allow iterating on prompts, model selection, and agent logic to improve answer quality over time.
 

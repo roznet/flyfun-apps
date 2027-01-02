@@ -1,7 +1,7 @@
 {
   "version": "1.0",
-  "name": "default",
-  "description": "Default aviation agent configuration",
+  "name": "openai",
+  "description": "Aviation agent using OpenAI models (needs OPENAI_API_KEY with credit)",
   "llms": {
     "planner": {
       "provider": "openai",

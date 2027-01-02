@@ -10,7 +10,8 @@
 | `shared/aviation_agent/behavior_config.py` | Pydantic schema for JSON config |
 | `shared/aviation_agent/llm_factory.py` | Provider factory (`create_llm()`, `create_llm_from_config()`, `PROVIDER_REGISTRY`, `with_tool_structured_output()`) |
 | `shared/aviation_agent/usage.py` | Per-model token usage + cost (`LLMUsage`, `MODEL_PRICING`) |
-| `configs/aviation_agent/default.json` | Default behavior config (OpenAI) |
+| `configs/aviation_agent/anthropic.json` | Default behavior config (`DEFAULT_AGENT_CONFIG`, Claude Sonnet) |
+| `configs/aviation_agent/openai.json` | OpenAI alternative |
 | `configs/aviation_agent/anthropic.json` | Anthropic Claude config |
 | `configs/aviation_agent/gemini.json` | Google Gemini config |
 | `configs/aviation_agent/prompts/` | System prompt files |
@@ -49,7 +50,8 @@ Infrastructure and deployment settings:
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `AVIATION_AGENT_ENABLED` | Feature flag | `false` |
-| `AVIATION_AGENT_CONFIG` | Config file name (without `.json`) | `"default"` |
+| `AVIATION_AGENT_CONFIG` | Config file name (without `.json`). An unknown name falls back to the default | `"anthropic"` |
+| `RULES_ENABLED` | Country rules feature, see `AGENT_RAG.md` | `false` |
 | `VECTOR_DB_PATH` | Local ChromaDB path | `"cache/rules_vector_db"` |
 | `VECTOR_DB_URL` | Remote ChromaDB URL | – |
 | `CHECKPOINTER_PROVIDER` | Memory backend: `memory`, `sqlite`, `none` | `"memory"` |
@@ -57,8 +59,8 @@ Infrastructure and deployment settings:
 | `AIRPORTS_DB` | Airports database path | – |
 | `RULES_JSON` | Rules JSON path | – |
 | `COHERE_API_KEY` | Cohere API key (for reranking) | – |
-| `OPENAI_API_KEY` | OpenAI API key | – |
-| `ANTHROPIC_API_KEY` | Anthropic API key | – |
+| `OPENAI_API_KEY` | OpenAI API key: only for the `openai` config and the rules embeddings | – |
+| `ANTHROPIC_API_KEY` | Anthropic API key (default config) | – |
 | `GOOGLE_API_KEY` | Google API key | – |
 
 ---
@@ -72,8 +74,8 @@ JSON files in `configs/aviation_agent/`:
 ```json
 {
   "version": "1.0",
-  "name": "default",
-  "description": "Default aviation agent configuration",
+  "name": "openai",
+  "description": "Aviation agent using OpenAI models",
 
   "llms": {
     "planner": {
@@ -149,13 +151,13 @@ JSON files in `configs/aviation_agent/`:
 
 | Component | Purpose | Default Model |
 |-----------|---------|---------------|
-| `planner` | Tool selection | env var / `gpt-4o` |
-| `formatter` | Answer synthesis | env var / `gpt-4o` |
-| `router` | Query classification | `gpt-4o-mini` |
+| `planner` | Tool selection | `claude-sonnet-5-5` |
+| `formatter` | Answer synthesis | `claude-sonnet-5-5` |
+| `router` | Query classification (not read by any code today) | `claude-haiku-5-5` |
 | `rules` | Rules synthesis | uses `formatter` |
 
 **Per-component settings:**
-- `provider`: LLM provider — `"openai"`, `"anthropic"`, or `"google"` (default: `"openai"`)
+- `provider`: LLM provider — `"openai"`, `"anthropic"`, or `"google"` (default: `"anthropic"`)
 - `model`: Model name or `null` (use env var)
 - `temperature`: 0.0-2.0 (0.0 = deterministic), or `null` for the provider default. Ignored for Anthropic (current Claude models reject sampling params)
 - `streaming`: Enable streaming (formatter only)
@@ -175,7 +177,7 @@ The planner gets structured output through `with_tool_structured_output()`: a fo
 
 LLM response text is read with `AIMessage.text` (not `.content`), since Claude may return a list of content blocks.
 
-OpenAI is still required with the Anthropic config: rules RAG embeddings (`rag.embedding_model`) are OpenAI, and reranking is Cohere.
+The Anthropic config needs no OpenAI key, except with `RULES_ENABLED`: the rules embeddings (`rag.embedding_model`) are OpenAI.
 
 | Provider | LangChain Class | API Key | Notes |
 |----------|----------------|---------|-------|
@@ -283,7 +285,7 @@ def get_behavior_config(config_name: str = None) -> AgentBehaviorConfig:
 
 ```bash
 # Create new config
-cp configs/aviation_agent/default.json configs/aviation_agent/experiment.json
+cp configs/aviation_agent/anthropic.json configs/aviation_agent/experiment.json
 
 # Edit experiment.json
 
@@ -359,8 +361,8 @@ export AVIATION_AGENT_CONFIG=experiment
 
 ```
 configs/aviation_agent/
-  default.json              # Default configuration (OpenAI)
-  anthropic.json            # Anthropic Claude config
+  anthropic.json            # Default configuration (Claude)
+  openai.json               # OpenAI config
   gemini.json               # Google Gemini config
   prompts/
     planner_v1.md
@@ -440,7 +442,7 @@ Runs full agent queries through two configs and uses a judge LLM to compare answ
 ```bash
 python tools/ab_compare.py --configs default anthropic --query "Find airports near Paris with AVGAS"
 python tools/ab_compare.py --configs default anthropic --queries queries.txt
-python tools/ab_compare.py --configs default anthropic --judge openai
+python tools/ab_compare.py --configs openai anthropic
 ```
 
 Judge prompt: `configs/aviation_agent/prompts/ab_judge_v1.md`
@@ -451,7 +453,7 @@ Judge prompt: `configs/aviation_agent/prompts/ab_judge_v1.md`
 
 ```python
 class LLMConfig(BaseModel):
-    provider: str = "openai"  # "openai", "anthropic", "google"
+    provider: str = "anthropic"  # "openai", "anthropic", "google"
     model: Optional[str] = None
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     streaming: bool = False

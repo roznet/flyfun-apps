@@ -25,6 +25,9 @@ from shared.aviation_agent.answer_comparer import (
 )
 from shared.aviation_agent.behavior_config import ComparisonConfig
 from shared.rules_manager import RulesManager
+from tests.aviation_agent.test_utils import requires_rules
+
+pytestmark = requires_rules
 
 
 @pytest.fixture

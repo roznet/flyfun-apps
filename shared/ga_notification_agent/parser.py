@@ -5,7 +5,7 @@ Extracts structured notification rules from AIP customs/immigration text.
 Uses a waterfall approach:
     1. Quick regex patterns for simple cases (free, fast)
     2. Complexity detection
-    3. LLM extraction for complex cases (OpenAI API)
+    3. LLM extraction for complex cases (Claude API)
 
 Configuration is loaded from configs/ga_notification_agent/default.json.
 See config.py for configuration options.
@@ -30,6 +30,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+class NotificationLLMError(RuntimeError):
+    """The LLM was needed for a complex text and could not be used."""
+
+
 @dataclass
 class ParseResult:
     """Result from regex parsing step."""
@@ -46,7 +50,7 @@ class NotificationParser:
     Waterfall:
         1. Try quick regex patterns (H24, O/R, simple PPR hours)
         2. Check complexity indicators
-        3. If complex and LLM enabled, use OpenAI for extraction
+        3. If complex and LLM enabled, use Claude for extraction
     """
     
     # === REGEX PATTERNS ===
@@ -181,8 +185,8 @@ class NotificationParser:
 
         Args:
             use_llm_fallback: Enable LLM for complex cases (overrides config)
-            llm_model: OpenAI model to use (overrides config)
-            llm_api_key: API key (defaults to OPENAI_API_KEY env var)
+            llm_model: Claude model to use (overrides config)
+            llm_api_key: API key (defaults to ANTHROPIC_API_KEY env var)
             config: Pre-loaded NotificationAgentConfig (optional)
             config_name: Name of config to load if config not provided (default: "default")
         """
@@ -199,8 +203,8 @@ class NotificationParser:
             else config.parsing.use_llm_fallback
         )
         self.llm_model = llm_model or config.llm.model
-        self.llm_api_key = llm_api_key or os.environ.get("OPENAI_API_KEY")
-        self._openai_client = None
+        self.llm_api_key = llm_api_key or os.environ.get("ANTHROPIC_API_KEY")
+        self._client = None
 
         # Store thresholds from config
         self._complexity_threshold = config.parsing.complexity_threshold
@@ -213,7 +217,10 @@ class NotificationParser:
         Waterfall:
             1. Quick regex patterns for simple cases
             2. Check complexity indicators
-            3. If complex and LLM enabled, use OpenAI
+            3. If complex and LLM enabled, use Claude
+
+        Raises NotificationLLMError when step 3 is needed but the LLM is unavailable: a partial
+        regex result must not pass for the complete rules (the batch keeps the previous row).
         """
         if not text or not text.strip():
             return ParsedNotificationRules(
@@ -558,21 +565,16 @@ class NotificationParser:
     
     def _parse_with_llm(self, icao: str, text: str) -> List[NotificationRule]:
         """
-        Use OpenAI API to parse complex notification text.
+        Use the Claude API to parse complex notification text.
         
         Uses structured output with Pydantic for reliable parsing.
         """
         if not self.llm_api_key:
-            logger.warning("LLM API key not configured, skipping LLM extraction")
-            return []
-        
-        try:
-            from openai import OpenAI
-            from pydantic import BaseModel, Field
-            from typing import Literal
-        except ImportError:
-            logger.warning("OpenAI package not available")
-            return []
+            raise NotificationLLMError("ANTHROPIC_API_KEY is not set (--no-llm to use regex only)")
+
+        from anthropic import Anthropic
+        from pydantic import BaseModel, Field
+        from typing import Literal
         
         # Define the output schema
         class ExtractedRule(BaseModel):
@@ -621,8 +623,8 @@ class NotificationParser:
             )
         
         # Initialize client
-        if self._openai_client is None:
-            self._openai_client = OpenAI(api_key=self.llm_api_key)
+        if self._client is None:
+            self._client = Anthropic(api_key=self.llm_api_key)
 
         # Load system prompt from config
         try:
@@ -639,17 +641,18 @@ class NotificationParser:
 Text: {text}"""
 
         try:
-            response = self._openai_client.beta.chat.completions.parse(
+            response = self._client.messages.parse(
                 model=self.llm_model,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ],
-                response_format=ExtractedRules,
-                temperature=self._config.llm.temperature,
+                max_tokens=8192,
+                system=system_prompt,
+                messages=[{"role": "user", "content": user_prompt}],
+                output_config={"effort": self._config.llm.effort},
+                output_format=ExtractedRules,
             )
-            
-            extracted = response.choices[0].message.parsed
+            if response.stop_reason != "end_turn":
+                raise NotificationLLMError(f"no usable output: {response.stop_reason}")
+
+            extracted = response.parsed_output
             
             if not extracted or not extracted.rules:
                 logger.warning(f"{icao}: LLM returned no rules")
@@ -699,8 +702,7 @@ Text: {text}"""
             return rules
             
         except Exception as e:
-            logger.error(f"{icao}: LLM extraction failed: {e}")
-            return []
+            raise NotificationLLMError(f"{icao}: LLM extraction failed: {e}") from e
     
     def parse_batch(
         self,

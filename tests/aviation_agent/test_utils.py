@@ -7,8 +7,35 @@ and normalizing expected values. Used by both test_planner_behavior.py and tools
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+
+import pytest
+
+from shared.airport_tools import RULES_TOOL_NAMES
+from shared.tool_context import get_tool_context_settings
+
+
+def rules_enabled() -> bool:
+    return get_tool_context_settings().rules_enabled
+
+
+# For the tests of the country rules feature (the vector DB ones also call OpenAI for embeddings)
+requires_rules = pytest.mark.skipif(not rules_enabled(), reason="Country rules are off (RULES_ENABLED=1)")
+
+
+def live_llm(role: str):
+    """The `role` LLM of the configured agent, as production builds it. Skips without its API key."""
+    from shared.aviation_agent.config import get_behavior_config, get_settings
+    from shared.aviation_agent.llm_factory import PROVIDER_REGISTRY, create_llm_from_config
+
+    config_name = get_settings().agent_config_name
+    llm_config = getattr(get_behavior_config(config_name).llms, role)
+    api_key_env = PROVIDER_REGISTRY[llm_config.provider]["api_key_env"]
+    if not os.getenv(api_key_env):
+        pytest.skip(f"{api_key_env} not set")
+    return create_llm_from_config(llm_config, role=role, config_name=config_name)
 
 
 def load_test_cases(fixture_path: Path | None = None) -> List[Dict[str, Any]]:
@@ -20,13 +47,17 @@ def load_test_cases(fixture_path: Path | None = None) -> List[Dict[str, Any]]:
                       relative to this module.
 
     Returns:
-        List of test case dicts (comment-only entries filtered out).
+        List of test case dicts, without the comment-only entries and, when RULES_ENABLED
+        is off, without the cases that expect a rules tool.
     """
     if fixture_path is None:
         fixture_path = Path(__file__).parent / "fixtures" / "planner_test_cases.json"
     with open(fixture_path) as f:
         all_cases = json.load(f)
-    return [tc for tc in all_cases if "question" in tc]
+    cases = [tc for tc in all_cases if "question" in tc]
+    if not rules_enabled():
+        cases = [tc for tc in cases if not RULES_TOOL_NAMES.intersection(normalize_expected(tc)[0])]
+    return cases
 
 
 def normalize_expected(test_case: Dict[str, Any]) -> Tuple[List[str], List[Dict[str, Any]]]:
